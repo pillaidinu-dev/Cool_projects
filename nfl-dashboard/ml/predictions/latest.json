@@ -1,432 +1,1619 @@
 {
   "season": 2026,
-  "week": 7,
+  "week": 13,
   "metrics": {
-    "passingMAE": 38.8,
-    "rushingMAE": 36.6,
-    "receivingMAE": 30.4
+    "passingMAE": 67.4,
+    "rushingMAE": 20.8,
+    "receivingMAE": 22.5
   },
   "passing": [
     {
-      "name": "DDD QB1",
-      "team": "DDD",
+      "name": "Dak Prescott",
+      "team": "DAL",
       "position": "QB",
-      "opponent": "CCC",
-      "projection": 245.2,
-      "low": 206.2,
-      "high": 284.3
+      "opponent": "SEA",
+      "projection": 284.1,
+      "low": 221.8,
+      "high": 346.4
     },
     {
-      "name": "BBB QB1",
-      "team": "BBB",
+      "name": "Bryce Young",
+      "team": "CAR",
       "position": "QB",
-      "opponent": "AAA",
-      "projection": 238.7,
-      "low": 199.7,
-      "high": 277.7
+      "opponent": "MIN",
+      "projection": 263.9,
+      "low": 189.5,
+      "high": 338.3
     },
     {
-      "name": "CCC QB1",
-      "team": "CCC",
+      "name": "Joe Burrow",
+      "team": "CIN",
       "position": "QB",
-      "opponent": "DDD",
-      "projection": 225.6,
-      "low": 186.5,
-      "high": 264.6
+      "opponent": "CLE",
+      "projection": 261.0,
+      "low": 162.5,
+      "high": 359.5
     },
     {
-      "name": "AAA QB1",
-      "team": "AAA",
+      "name": "Brock Purdy",
+      "team": "SF",
       "position": "QB",
-      "opponent": "BBB",
-      "projection": 221.4,
-      "low": 182.4,
-      "high": 260.4
+      "opponent": "NYG",
+      "projection": 259.7,
+      "low": 191.6,
+      "high": 327.8
+    },
+    {
+      "name": "Patrick Mahomes",
+      "team": "KC",
+      "position": "QB",
+      "opponent": "LAR",
+      "projection": 258.9,
+      "low": 170.7,
+      "high": 347.2
+    },
+    {
+      "name": "Jared Goff",
+      "team": "DET",
+      "position": "QB",
+      "opponent": "ATL",
+      "projection": 253.9,
+      "low": 174.8,
+      "high": 333.0
+    },
+    {
+      "name": "C.J. Stroud",
+      "team": "HOU",
+      "position": "QB",
+      "opponent": "PIT",
+      "projection": 250.5,
+      "low": 165.1,
+      "high": 335.9
+    },
+    {
+      "name": "Caleb Williams",
+      "team": "CHI",
+      "position": "QB",
+      "opponent": "JAX",
+      "projection": 249.7,
+      "low": 175.0,
+      "high": 324.5
+    },
+    {
+      "name": "Jordan Love",
+      "team": "GB",
+      "position": "QB",
+      "opponent": "NO",
+      "projection": 249.5,
+      "low": 147.8,
+      "high": 351.2
+    },
+    {
+      "name": "Trevor Lawrence",
+      "team": "JAX",
+      "position": "QB",
+      "opponent": "CHI",
+      "projection": 249.0,
+      "low": 181.2,
+      "high": 316.9
+    },
+    {
+      "name": "Matthew Stafford",
+      "team": "LAR",
+      "position": "QB",
+      "opponent": "KC",
+      "projection": 245.1,
+      "low": 156.9,
+      "high": 333.3
+    },
+    {
+      "name": "Deshaun Watson",
+      "team": "CLE",
+      "position": "QB",
+      "opponent": "CIN",
+      "projection": 244.9,
+      "low": 172.2,
+      "high": 317.5
+    },
+    {
+      "name": "Tyler Shough",
+      "team": "NO",
+      "position": "QB",
+      "opponent": "GB",
+      "projection": 242.3,
+      "low": 148.0,
+      "high": 336.7
+    },
+    {
+      "name": "J.J. McCarthy",
+      "team": "NYG",
+      "position": "QB",
+      "opponent": "SF",
+      "projection": 230.1,
+      "low": 146.1,
+      "high": 314.0
+    },
+    {
+      "name": "Baker Mayfield",
+      "team": "TB",
+      "position": "QB",
+      "opponent": "LAC",
+      "projection": 224.7,
+      "low": 127.8,
+      "high": 321.5
+    },
+    {
+      "name": "Bo Nix",
+      "team": "DEN",
+      "position": "QB",
+      "opponent": "MIA",
+      "projection": 224.2,
+      "low": 155.1,
+      "high": 293.3
+    },
+    {
+      "name": "Cam Ward",
+      "team": "TEN",
+      "position": "QB",
+      "opponent": "WSH",
+      "projection": 223.7,
+      "low": 161.8,
+      "high": 285.6
+    },
+    {
+      "name": "Aaron Rodgers",
+      "team": "PIT",
+      "position": "QB",
+      "opponent": "HOU",
+      "projection": 221.3,
+      "low": 156.0,
+      "high": 286.6
+    },
+    {
+      "name": "Josh Allen",
+      "team": "BUF",
+      "position": "QB",
+      "opponent": "NE",
+      "projection": 219.7,
+      "low": 138.0,
+      "high": 301.3
+    },
+    {
+      "name": "Joe Milton III",
+      "team": "PHI",
+      "position": "QB",
+      "opponent": "ARI",
+      "projection": 218.9,
+      "low": 129.3,
+      "high": 308.5
+    },
+    {
+      "name": "Sam Darnold",
+      "team": "SEA",
+      "position": "QB",
+      "opponent": "DAL",
+      "projection": 215.8,
+      "low": 104.1,
+      "high": 327.5
+    },
+    {
+      "name": "Kirk Cousins",
+      "team": "MIN",
+      "position": "QB",
+      "opponent": "CAR",
+      "projection": 214.4,
+      "low": 140.8,
+      "high": 288.0
+    },
+    {
+      "name": "Michael Penix Jr.",
+      "team": "ATL",
+      "position": "QB",
+      "opponent": "DET",
+      "projection": 212.0,
+      "low": 139.2,
+      "high": 284.9
+    },
+    {
+      "name": "Jayden Daniels",
+      "team": "WSH",
+      "position": "QB",
+      "opponent": "TEN",
+      "projection": 206.8,
+      "low": 137.5,
+      "high": 276.1
+    },
+    {
+      "name": "Justin Herbert",
+      "team": "LAC",
+      "position": "QB",
+      "opponent": "TB",
+      "projection": 204.5,
+      "low": 142.5,
+      "high": 266.4
+    },
+    {
+      "name": "Kyle McCord",
+      "team": "MIA",
+      "position": "QB",
+      "opponent": "DEN",
+      "projection": 196.6,
+      "low": 106.9,
+      "high": 286.2
+    },
+    {
+      "name": "Tommy DeVito",
+      "team": "NE",
+      "position": "QB",
+      "opponent": "BUF",
+      "projection": 165.5,
+      "low": 88.3,
+      "high": 242.7
+    },
+    {
+      "name": "Josh Johnson",
+      "team": "ARI",
+      "position": "QB",
+      "opponent": "PHI",
+      "projection": 164.8,
+      "low": 73.8,
+      "high": 255.7
     }
   ],
   "rushing": [
     {
-      "name": "AAA RB2",
-      "team": "AAA",
+      "name": "Jahmyr Gibbs",
+      "team": "DET",
       "position": "RB",
-      "opponent": "BBB",
-      "projection": 90.5,
-      "low": 55.6,
-      "high": 125.4
+      "opponent": "ATL",
+      "projection": 112.3,
+      "low": 57.1,
+      "high": 167.5
     },
     {
-      "name": "AAA RB1",
-      "team": "AAA",
+      "name": "James Cook III",
+      "team": "BUF",
       "position": "RB",
-      "opponent": "BBB",
-      "projection": 75.5,
-      "low": 40.7,
-      "high": 110.4
+      "opponent": "NE",
+      "projection": 97.8,
+      "low": 64.8,
+      "high": 130.9
     },
     {
-      "name": "BBB RB1",
-      "team": "BBB",
+      "name": "Chuba Hubbard",
+      "team": "CAR",
       "position": "RB",
-      "opponent": "AAA",
-      "projection": 56.3,
-      "low": 21.4,
-      "high": 91.2
+      "opponent": "MIN",
+      "projection": 97.4,
+      "low": 59.0,
+      "high": 135.9
     },
     {
-      "name": "BBB RB2",
-      "team": "BBB",
+      "name": "Bijan Robinson",
+      "team": "ATL",
       "position": "RB",
-      "opponent": "AAA",
-      "projection": 55.8,
+      "opponent": "DET",
+      "projection": 96.0,
+      "low": 50.6,
+      "high": 141.4
+    },
+    {
+      "name": "Bucky Irving",
+      "team": "TB",
+      "position": "RB",
+      "opponent": "LAC",
+      "projection": 89.1,
+      "low": 46.5,
+      "high": 131.7
+    },
+    {
+      "name": "Blake Corum",
+      "team": "LAR",
+      "position": "RB",
+      "opponent": "KC",
+      "projection": 82.6,
+      "low": 41.6,
+      "high": 123.6
+    },
+    {
+      "name": "Javonte Williams",
+      "team": "DAL",
+      "position": "RB",
+      "opponent": "SEA",
+      "projection": 76.1,
+      "low": 41.1,
+      "high": 111.0
+    },
+    {
+      "name": "Omarion Hampton",
+      "team": "LAC",
+      "position": "RB",
+      "opponent": "TB",
+      "projection": 73.2,
+      "low": 42.9,
+      "high": 103.4
+    },
+    {
+      "name": "Tony Pollard",
+      "team": "TEN",
+      "position": "RB",
+      "opponent": "WSH",
+      "projection": 72.8,
+      "low": 40.9,
+      "high": 104.7
+    },
+    {
+      "name": "Cam Skattebo",
+      "team": "NYG",
+      "position": "RB",
+      "opponent": "SF",
+      "projection": 65.0,
+      "low": 33.1,
+      "high": 96.9
+    },
+    {
+      "name": "D'Andre Swift",
+      "team": "CHI",
+      "position": "RB",
+      "opponent": "JAX",
+      "projection": 64.0,
+      "low": 26.0,
+      "high": 102.0
+    },
+    {
+      "name": "Ollie Gordon II",
+      "team": "MIA",
+      "position": "RB",
+      "opponent": "DEN",
+      "projection": 63.9,
+      "low": 37.7,
+      "high": 90.1
+    },
+    {
+      "name": "Jaylen Warren",
+      "team": "PIT",
+      "position": "RB",
+      "opponent": "HOU",
+      "projection": 62.8,
       "low": 20.9,
-      "high": 90.7
+      "high": 104.7
     },
     {
-      "name": "CCC RB2",
-      "team": "CCC",
+      "name": "Emmett Johnson",
+      "team": "KC",
       "position": "RB",
-      "opponent": "DDD",
-      "projection": 51.8,
-      "low": 16.9,
-      "high": 86.7
+      "opponent": "LAR",
+      "projection": 61.0,
+      "low": 30.0,
+      "high": 92.1
     },
     {
-      "name": "CCC RB1",
-      "team": "CCC",
+      "name": "Bhayshul Tuten",
+      "team": "JAX",
       "position": "RB",
-      "opponent": "DDD",
-      "projection": 48.8,
-      "low": 13.9,
-      "high": 83.7
+      "opponent": "CHI",
+      "projection": 59.6,
+      "low": 29.2,
+      "high": 90.0
     },
     {
-      "name": "DDD RB1",
-      "team": "DDD",
+      "name": "Rhamondre Stevenson",
+      "team": "NE",
       "position": "RB",
-      "opponent": "CCC",
-      "projection": 47.2,
-      "low": 12.3,
-      "high": 82.1
+      "opponent": "BUF",
+      "projection": 58.5,
+      "low": 26.5,
+      "high": 90.6
     },
     {
-      "name": "DDD RB2",
-      "team": "DDD",
+      "name": "Kyren Williams",
+      "team": "LAR",
       "position": "RB",
-      "opponent": "CCC",
+      "opponent": "KC",
+      "projection": 58.4,
+      "low": 30.5,
+      "high": 86.2
+    },
+    {
+      "name": "Kyle Monangai",
+      "team": "CHI",
+      "position": "RB",
+      "opponent": "JAX",
+      "projection": 57.8,
+      "low": 4.3,
+      "high": 111.4
+    },
+    {
+      "name": "Christian McCaffrey",
+      "team": "SF",
+      "position": "RB",
+      "opponent": "NYG",
+      "projection": 56.7,
+      "low": 32.3,
+      "high": 81.1
+    },
+    {
+      "name": "Zach Charbonnet",
+      "team": "SEA",
+      "position": "RB",
+      "opponent": "DAL",
+      "projection": 55.8,
+      "low": 26.9,
+      "high": 84.6
+    },
+    {
+      "name": "Jonah Coleman",
+      "team": "DEN",
+      "position": "RB",
+      "opponent": "MIA",
+      "projection": 54.2,
+      "low": 21.4,
+      "high": 87.0
+    },
+    {
+      "name": "Aaron Jones Sr.",
+      "team": "MIN",
+      "position": "RB",
+      "opponent": "CAR",
+      "projection": 51.1,
+      "low": 14.4,
+      "high": 87.8
+    },
+    {
+      "name": "Xavier Gipson",
+      "team": "NYG",
+      "position": "RB",
+      "opponent": "SF",
+      "projection": 49.9,
+      "low": 21.6,
+      "high": 78.3
+    },
+    {
+      "name": "Woody Marks",
+      "team": "HOU",
+      "position": "RB",
+      "opponent": "PIT",
+      "projection": 49.9,
+      "low": 23.7,
+      "high": 76.1
+    },
+    {
+      "name": "David Montgomery",
+      "team": "HOU",
+      "position": "RB",
+      "opponent": "PIT",
+      "projection": 49.7,
+      "low": 12.9,
+      "high": 86.5
+    },
+    {
+      "name": "Tyler Allgeier",
+      "team": "ARI",
+      "position": "RB",
+      "opponent": "PHI",
+      "projection": 49.2,
+      "low": 6.4,
+      "high": 92.1
+    },
+    {
+      "name": "Jordan Mason",
+      "team": "MIN",
+      "position": "RB",
+      "opponent": "CAR",
+      "projection": 48.6,
+      "low": 22.6,
+      "high": 74.5
+    },
+    {
+      "name": "Quinshon Judkins",
+      "team": "CLE",
+      "position": "RB",
+      "opponent": "CIN",
+      "projection": 48.5,
+      "low": 20.4,
+      "high": 76.6
+    },
+    {
+      "name": "Rico Dowdle",
+      "team": "PIT",
+      "position": "RB",
+      "opponent": "HOU",
+      "projection": 46.1,
+      "low": 23.3,
+      "high": 68.9
+    },
+    {
+      "name": "Travis Etienne Jr.",
+      "team": "NO",
+      "position": "RB",
+      "opponent": "GB",
+      "projection": 45.4,
+      "low": 19.0,
+      "high": 71.7
+    },
+    {
+      "name": "Jacory Croskey-Merritt",
+      "team": "WSH",
+      "position": "RB",
+      "opponent": "TEN",
+      "projection": 44.4,
+      "low": 14.8,
+      "high": 73.9
+    },
+    {
+      "name": "Kenny Gainwell",
+      "team": "TB",
+      "position": "RB",
+      "opponent": "LAC",
       "projection": 44.0,
-      "low": 9.1,
-      "high": 78.9
+      "low": 2.9,
+      "high": 85.1
+    },
+    {
+      "name": "Chase Brown",
+      "team": "CIN",
+      "position": "RB",
+      "opponent": "CLE",
+      "projection": 43.7,
+      "low": 16.7,
+      "high": 70.7
+    },
+    {
+      "name": "Corey Kiner",
+      "team": "NE",
+      "position": "RB",
+      "opponent": "BUF",
+      "projection": 43.3,
+      "low": 19.9,
+      "high": 66.7
+    },
+    {
+      "name": "Saquon Barkley",
+      "team": "PHI",
+      "position": "RB",
+      "opponent": "ARI",
+      "projection": 41.7,
+      "low": 3.6,
+      "high": 79.9
+    },
+    {
+      "name": "Bam Knight",
+      "team": "ARI",
+      "position": "RB",
+      "opponent": "PHI",
+      "projection": 40.9,
+      "low": 12.3,
+      "high": 69.4
+    },
+    {
+      "name": "Samaje Perine",
+      "team": "CIN",
+      "position": "RB",
+      "opponent": "CLE",
+      "projection": 39.1,
+      "low": 14.1,
+      "high": 64.1
+    },
+    {
+      "name": "Chris Rodriguez Jr.",
+      "team": "JAX",
+      "position": "RB",
+      "opponent": "CHI",
+      "projection": 38.4,
+      "low": 18.3,
+      "high": 58.4
+    },
+    {
+      "name": "Kaelon Black",
+      "team": "SF",
+      "position": "RB",
+      "opponent": "NYG",
+      "projection": 37.2,
+      "low": 7.9,
+      "high": 66.5
+    },
+    {
+      "name": "Rachaad White",
+      "team": "WSH",
+      "position": "RB",
+      "opponent": "TEN",
+      "projection": 36.3,
+      "low": 14.5,
+      "high": 58.1
     }
   ],
   "receiving": [
     {
-      "name": "DDD TE1",
-      "team": "DDD",
-      "position": "TE",
-      "opponent": "CCC",
+      "name": "CeeDee Lamb",
+      "team": "DAL",
+      "position": "WR",
+      "opponent": "SEA",
+      "projection": 75.5,
+      "low": 16.4,
+      "high": 134.6
+    },
+    {
+      "name": "DeVonta Smith",
+      "team": "PHI",
+      "position": "WR",
+      "opponent": "ARI",
+      "projection": 66.3,
+      "low": 16.6,
+      "high": 116.1
+    },
+    {
+      "name": "Chris Olave",
+      "team": "NO",
+      "position": "WR",
+      "opponent": "GB",
+      "projection": 66.2,
+      "low": 13.7,
+      "high": 118.7
+    },
+    {
+      "name": "Parker Washington",
+      "team": "JAX",
+      "position": "WR",
+      "opponent": "CHI",
+      "projection": 65.8,
+      "low": 28.7,
+      "high": 102.9
+    },
+    {
+      "name": "Christian Watson",
+      "team": "GB",
+      "position": "WR",
+      "opponent": "NO",
       "projection": 65.2,
-      "low": 32.4,
-      "high": 98.1
+      "low": 12.4,
+      "high": 118.0
     },
     {
-      "name": "DDD WR1",
-      "team": "DDD",
+      "name": "Tee Higgins",
+      "team": "CIN",
       "position": "WR",
-      "opponent": "CCC",
-      "projection": 64.2,
-      "low": 31.4,
-      "high": 97.1
+      "opponent": "CLE",
+      "projection": 65.0,
+      "low": 16.8,
+      "high": 113.1
     },
     {
-      "name": "BBB WR1",
-      "team": "BBB",
+      "name": "Drake London",
+      "team": "ATL",
       "position": "WR",
-      "opponent": "AAA",
-      "projection": 62.5,
-      "low": 29.7,
+      "opponent": "DET",
+      "projection": 64.8,
+      "low": 4.1,
+      "high": 125.5
+    },
+    {
+      "name": "Matthew Golden",
+      "team": "GB",
+      "position": "WR",
+      "opponent": "NO",
+      "projection": 64.5,
+      "low": 24.4,
+      "high": 104.5
+    },
+    {
+      "name": "Ja'Marr Chase",
+      "team": "CIN",
+      "position": "WR",
+      "opponent": "CLE",
+      "projection": 64.0,
+      "low": 3.6,
+      "high": 124.3
+    },
+    {
+      "name": "George Pickens",
+      "team": "DAL",
+      "position": "WR",
+      "opponent": "SEA",
+      "projection": 61.1,
+      "low": 27.6,
+      "high": 94.5
+    },
+    {
+      "name": "Amon-Ra St. Brown",
+      "team": "DET",
+      "position": "WR",
+      "opponent": "ATL",
+      "projection": 60.0,
+      "low": 16.2,
+      "high": 103.8
+    },
+    {
+      "name": "Tetairoa McMillan",
+      "team": "CAR",
+      "position": "WR",
+      "opponent": "MIN",
+      "projection": 58.4,
+      "low": 11.3,
+      "high": 105.5
+    },
+    {
+      "name": "Mike Evans",
+      "team": "SF",
+      "position": "WR",
+      "opponent": "NYG",
+      "projection": 57.4,
+      "low": 26.8,
+      "high": 88.1
+    },
+    {
+      "name": "Jalen Coker",
+      "team": "CAR",
+      "position": "WR",
+      "opponent": "MIN",
+      "projection": 57.2,
+      "low": 0.0,
+      "high": 115.0
+    },
+    {
+      "name": "Malik Nabers",
+      "team": "NYG",
+      "position": "WR",
+      "opponent": "SF",
+      "projection": 56.7,
+      "low": 9.9,
+      "high": 103.4
+    },
+    {
+      "name": "Nico Collins",
+      "team": "HOU",
+      "position": "WR",
+      "opponent": "PIT",
+      "projection": 54.1,
+      "low": 7.7,
+      "high": 100.4
+    },
+    {
+      "name": "DJ Moore",
+      "team": "BUF",
+      "position": "WR",
+      "opponent": "NE",
+      "projection": 53.8,
+      "low": 12.2,
       "high": 95.4
     },
     {
-      "name": "BBB WR2",
-      "team": "BBB",
+      "name": "Tank Dell",
+      "team": "HOU",
       "position": "WR",
-      "opponent": "AAA",
-      "projection": 62.2,
-      "low": 29.3,
-      "high": 95.0
+      "opponent": "PIT",
+      "projection": 53.4,
+      "low": 0.0,
+      "high": 113.7
     },
     {
-      "name": "BBB TE1",
-      "team": "BBB",
-      "position": "TE",
-      "opponent": "AAA",
-      "projection": 61.3,
-      "low": 28.5,
-      "high": 94.1
-    },
-    {
-      "name": "BBB WR3",
-      "team": "BBB",
+      "name": "Carnell Tate",
+      "team": "TEN",
       "position": "WR",
-      "opponent": "AAA",
-      "projection": 60.9,
-      "low": 28.1,
-      "high": 93.8
+      "opponent": "WSH",
+      "projection": 51.6,
+      "low": 8.7,
+      "high": 94.5
     },
     {
-      "name": "DDD WR2",
-      "team": "DDD",
+      "name": "Jameson Williams",
+      "team": "DET",
       "position": "WR",
-      "opponent": "CCC",
-      "projection": 58.3,
-      "low": 25.5,
-      "high": 91.2
+      "opponent": "ATL",
+      "projection": 50.3,
+      "low": 24.9,
+      "high": 75.8
     },
     {
-      "name": "CCC WR1",
-      "team": "CCC",
+      "name": "Trey McBride",
+      "team": "ARI",
       "position": "WR",
-      "opponent": "DDD",
-      "projection": 55.9,
-      "low": 23.1,
-      "high": 88.8
+      "opponent": "PHI",
+      "projection": 50.1,
+      "low": 18.8,
+      "high": 81.4
     },
     {
-      "name": "DDD WR3",
-      "team": "DDD",
+      "name": "Travis Kelce",
+      "team": "KC",
       "position": "WR",
-      "opponent": "CCC",
-      "projection": 55.6,
-      "low": 22.8,
-      "high": 88.5
+      "opponent": "LAR",
+      "projection": 50.0,
+      "low": 20.4,
+      "high": 79.5
     },
     {
-      "name": "CCC WR3",
-      "team": "CCC",
+      "name": "Max Hurleman",
+      "team": "PIT",
       "position": "WR",
-      "opponent": "DDD",
-      "projection": 54.5,
-      "low": 21.7,
-      "high": 87.4
+      "opponent": "HOU",
+      "projection": 49.9,
+      "low": 19.9,
+      "high": 79.9
     },
     {
-      "name": "AAA TE1",
-      "team": "AAA",
-      "position": "TE",
-      "opponent": "BBB",
-      "projection": 54.5,
-      "low": 21.6,
-      "high": 87.3
-    },
-    {
-      "name": "CCC WR2",
-      "team": "CCC",
+      "name": "George Kittle",
+      "team": "SF",
       "position": "WR",
-      "opponent": "DDD",
-      "projection": 52.6,
-      "low": 19.7,
-      "high": 85.4
+      "opponent": "NYG",
+      "projection": 49.6,
+      "low": 21.4,
+      "high": 77.7
     },
     {
-      "name": "AAA WR1",
-      "team": "AAA",
+      "name": "Rashee Rice",
+      "team": "KC",
       "position": "WR",
-      "opponent": "BBB",
-      "projection": 52.2,
-      "low": 19.4,
-      "high": 85.1
+      "opponent": "LAR",
+      "projection": 49.2,
+      "low": 18.7,
+      "high": 79.7
     },
     {
-      "name": "AAA WR2",
-      "team": "AAA",
+      "name": "Rome Odunze",
+      "team": "CHI",
       "position": "WR",
-      "opponent": "BBB",
-      "projection": 52.2,
-      "low": 19.4,
-      "high": 85.1
+      "opponent": "JAX",
+      "projection": 48.4,
+      "low": 25.1,
+      "high": 71.8
     },
     {
-      "name": "CCC TE1",
-      "team": "CCC",
-      "position": "TE",
-      "opponent": "DDD",
-      "projection": 49.4,
-      "low": 16.6,
-      "high": 82.3
-    },
-    {
-      "name": "AAA WR3",
-      "team": "AAA",
+      "name": "Justin Jefferson",
+      "team": "MIN",
       "position": "WR",
-      "opponent": "BBB",
-      "projection": 47.7,
-      "low": 14.8,
-      "high": 80.5
+      "opponent": "CAR",
+      "projection": 47.9,
+      "low": 19.3,
+      "high": 76.5
+    },
+    {
+      "name": "Isaiah Likely",
+      "team": "NYG",
+      "position": "WR",
+      "opponent": "SF",
+      "projection": 47.8,
+      "low": 8.6,
+      "high": 86.9
+    },
+    {
+      "name": "Caleb Douglas",
+      "team": "MIA",
+      "position": "WR",
+      "opponent": "DEN",
+      "projection": 46.1,
+      "low": 12.6,
+      "high": 79.7
+    },
+    {
+      "name": "Jordan Watkins",
+      "team": "SF",
+      "position": "WR",
+      "opponent": "NYG",
+      "projection": 45.2,
+      "low": 13.5,
+      "high": 76.8
+    },
+    {
+      "name": "Jordyn Tyson",
+      "team": "NO",
+      "position": "WR",
+      "opponent": "GB",
+      "projection": 45.0,
+      "low": 16.1,
+      "high": 73.9
+    },
+    {
+      "name": "Jakobi Meyers",
+      "team": "JAX",
+      "position": "WR",
+      "opponent": "CHI",
+      "projection": 44.6,
+      "low": 19.9,
+      "high": 69.3
+    },
+    {
+      "name": "Ryan Flournoy",
+      "team": "DAL",
+      "position": "WR",
+      "opponent": "SEA",
+      "projection": 44.0,
+      "low": 17.2,
+      "high": 70.7
+    },
+    {
+      "name": "Dalton Kincaid",
+      "team": "BUF",
+      "position": "WR",
+      "opponent": "NE",
+      "projection": 42.2,
+      "low": 0.0,
+      "high": 86.7
+    },
+    {
+      "name": "Josh Downs",
+      "team": "KC",
+      "position": "WR",
+      "opponent": "LAR",
+      "projection": 42.2,
+      "low": 9.4,
+      "high": 74.9
+    },
+    {
+      "name": "Jaylen Waddle",
+      "team": "DEN",
+      "position": "WR",
+      "opponent": "MIA",
+      "projection": 42.1,
+      "low": 0.3,
+      "high": 83.8
+    },
+    {
+      "name": "Khalil Shakir",
+      "team": "BUF",
+      "position": "WR",
+      "opponent": "NE",
+      "projection": 42.0,
+      "low": 15.8,
+      "high": 68.3
+    },
+    {
+      "name": "Mack Hollins",
+      "team": "NE",
+      "position": "WR",
+      "opponent": "BUF",
+      "projection": 41.7,
+      "low": 13.5,
+      "high": 70.0
+    },
+    {
+      "name": "Emeka Egbuka",
+      "team": "TB",
+      "position": "WR",
+      "opponent": "LAC",
+      "projection": 41.7,
+      "low": 11.9,
+      "high": 71.5
+    },
+    {
+      "name": "Sam LaPorta",
+      "team": "DET",
+      "position": "WR",
+      "opponent": "ATL",
+      "projection": 41.5,
+      "low": 14.4,
+      "high": 68.6
+    },
+    {
+      "name": "Pat Bryant",
+      "team": "DEN",
+      "position": "WR",
+      "opponent": "MIA",
+      "projection": 41.0,
+      "low": 20.9,
+      "high": 61.1
+    },
+    {
+      "name": "T.J. Hockenson",
+      "team": "MIN",
+      "position": "WR",
+      "opponent": "CAR",
+      "projection": 40.6,
+      "low": 7.3,
+      "high": 73.8
+    },
+    {
+      "name": "Ladd McConkey",
+      "team": "LAC",
+      "position": "WR",
+      "opponent": "TB",
+      "projection": 40.5,
+      "low": 5.5,
+      "high": 75.5
+    },
+    {
+      "name": "Devaughn Vele",
+      "team": "NO",
+      "position": "WR",
+      "opponent": "GB",
+      "projection": 40.5,
+      "low": 15.0,
+      "high": 65.9
+    },
+    {
+      "name": "Malachi Fields",
+      "team": "NYG",
+      "position": "WR",
+      "opponent": "SF",
+      "projection": 40.4,
+      "low": 5.3,
+      "high": 75.4
+    },
+    {
+      "name": "DK Metcalf",
+      "team": "PIT",
+      "position": "WR",
+      "opponent": "HOU",
+      "projection": 39.6,
+      "low": 3.7,
+      "high": 75.6
+    },
+    {
+      "name": "Stefon Diggs",
+      "team": "WSH",
+      "position": "WR",
+      "opponent": "TEN",
+      "projection": 39.6,
+      "low": 18.0,
+      "high": 61.2
+    },
+    {
+      "name": "Dallas Goedert",
+      "team": "PHI",
+      "position": "WR",
+      "opponent": "ARI",
+      "projection": 38.3,
+      "low": 7.3,
+      "high": 69.4
+    },
+    {
+      "name": "Tre' Harris",
+      "team": "LAC",
+      "position": "WR",
+      "opponent": "TB",
+      "projection": 38.1,
+      "low": 7.8,
+      "high": 68.3
+    },
+    {
+      "name": "Antonio Williams",
+      "team": "WSH",
+      "position": "WR",
+      "opponent": "TEN",
+      "projection": 37.6,
+      "low": 4.0,
+      "high": 71.3
+    },
+    {
+      "name": "Darren Waller",
+      "team": "CAR",
+      "position": "WR",
+      "opponent": "MIN",
+      "projection": 36.7,
+      "low": 10.0,
+      "high": 63.4
+    },
+    {
+      "name": "Brenton Strange",
+      "team": "JAX",
+      "position": "WR",
+      "opponent": "CHI",
+      "projection": 36.4,
+      "low": 7.2,
+      "high": 65.5
+    },
+    {
+      "name": "Hunter Henry",
+      "team": "NE",
+      "position": "WR",
+      "opponent": "BUF",
+      "projection": 36.3,
+      "low": 13.9,
+      "high": 58.7
+    },
+    {
+      "name": "Mike Gesicki",
+      "team": "CIN",
+      "position": "WR",
+      "opponent": "CLE",
+      "projection": 35.9,
+      "low": 1.9,
+      "high": 70.0
+    },
+    {
+      "name": "Roman Wilson",
+      "team": "PIT",
+      "position": "WR",
+      "opponent": "HOU",
+      "projection": 35.9,
+      "low": 8.6,
+      "high": 63.2
+    },
+    {
+      "name": "KeAndre Lambert-Smith",
+      "team": "LAC",
+      "position": "WR",
+      "opponent": "TB",
+      "projection": 35.8,
+      "low": 10.5,
+      "high": 61.2
+    },
+    {
+      "name": "Malik Washington",
+      "team": "MIA",
+      "position": "WR",
+      "opponent": "DEN",
+      "projection": 35.7,
+      "low": 6.9,
+      "high": 64.6
+    },
+    {
+      "name": "Tucker Kraft",
+      "team": "GB",
+      "position": "WR",
+      "opponent": "NO",
+      "projection": 35.5,
+      "low": 8.6,
+      "high": 62.5
+    },
+    {
+      "name": "Tez Johnson",
+      "team": "TB",
+      "position": "WR",
+      "opponent": "LAC",
+      "projection": 35.5,
+      "low": 3.6,
+      "high": 67.4
+    },
+    {
+      "name": "Colston Loveland",
+      "team": "CHI",
+      "position": "WR",
+      "opponent": "JAX",
+      "projection": 35.5,
+      "low": 10.1,
+      "high": 60.8
     }
   ],
   "touchdowns": [
     {
-      "name": "AAA QB1",
-      "team": "AAA",
+      "name": "Jahmyr Gibbs",
+      "team": "DET",
+      "position": "RB",
+      "opponent": "ATL",
+      "expectedTouchdowns": 1.0,
+      "probability": 63.0
+    },
+    {
+      "name": "Chuba Hubbard",
+      "team": "CAR",
+      "position": "RB",
+      "opponent": "MIN",
+      "expectedTouchdowns": 1.0,
+      "probability": 61.6
+    },
+    {
+      "name": "Rhamondre Stevenson",
+      "team": "NE",
+      "position": "RB",
+      "opponent": "BUF",
+      "expectedTouchdowns": 0.9,
+      "probability": 59.2
+    },
+    {
+      "name": "Javonte Williams",
+      "team": "DAL",
+      "position": "RB",
+      "opponent": "SEA",
+      "expectedTouchdowns": 0.9,
+      "probability": 59.2
+    },
+    {
+      "name": "Bucky Irving",
+      "team": "TB",
+      "position": "RB",
+      "opponent": "LAC",
+      "expectedTouchdowns": 0.7,
+      "probability": 49.2
+    },
+    {
+      "name": "Chris Rodriguez Jr.",
+      "team": "JAX",
+      "position": "RB",
+      "opponent": "CHI",
+      "expectedTouchdowns": 0.7,
+      "probability": 48.6
+    },
+    {
+      "name": "Christian McCaffrey",
+      "team": "SF",
+      "position": "RB",
+      "opponent": "NYG",
+      "expectedTouchdowns": 0.6,
+      "probability": 46.5
+    },
+    {
+      "name": "Rome Odunze",
+      "team": "CHI",
+      "position": "WR",
+      "opponent": "JAX",
+      "expectedTouchdowns": 0.5,
+      "probability": 42.0
+    },
+    {
+      "name": "James Cook III",
+      "team": "BUF",
+      "position": "RB",
+      "opponent": "NE",
+      "expectedTouchdowns": 0.5,
+      "probability": 40.7
+    },
+    {
+      "name": "Emmett Johnson",
+      "team": "KC",
+      "position": "RB",
+      "opponent": "LAR",
+      "expectedTouchdowns": 0.5,
+      "probability": 40.5
+    },
+    {
+      "name": "D'Andre Swift",
+      "team": "CHI",
+      "position": "RB",
+      "opponent": "JAX",
+      "expectedTouchdowns": 0.5,
+      "probability": 40.3
+    },
+    {
+      "name": "Blake Corum",
+      "team": "LAR",
+      "position": "RB",
+      "opponent": "KC",
+      "expectedTouchdowns": 0.5,
+      "probability": 39.6
+    },
+    {
+      "name": "George Kittle",
+      "team": "SF",
+      "position": "WR",
+      "opponent": "NYG",
+      "expectedTouchdowns": 0.5,
+      "probability": 39.1
+    },
+    {
+      "name": "Bijan Robinson",
+      "team": "ATL",
+      "position": "RB",
+      "opponent": "DET",
+      "expectedTouchdowns": 0.5,
+      "probability": 39.0
+    },
+    {
+      "name": "Jaxon Smith-Njigba",
+      "team": "SEA",
       "position": "QB",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 16.0
+      "opponent": "DAL",
+      "expectedTouchdowns": 0.5,
+      "probability": 38.7
     },
     {
-      "name": "AAA RB1",
-      "team": "AAA",
+      "name": "Jacory Croskey-Merritt",
+      "team": "WSH",
       "position": "RB",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "TEN",
+      "expectedTouchdowns": 0.5,
+      "probability": 38.6
     },
     {
-      "name": "AAA WR2",
-      "team": "AAA",
+      "name": "Tee Higgins",
+      "team": "CIN",
       "position": "WR",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "CLE",
+      "expectedTouchdowns": 0.5,
+      "probability": 37.6
     },
     {
-      "name": "BBB QB1",
-      "team": "BBB",
+      "name": "Aaron Jones Sr.",
+      "team": "MIN",
+      "position": "RB",
+      "opponent": "CAR",
+      "expectedTouchdowns": 0.5,
+      "probability": 37.4
+    },
+    {
+      "name": "Christian Watson",
+      "team": "GB",
+      "position": "WR",
+      "opponent": "NO",
+      "expectedTouchdowns": 0.5,
+      "probability": 37.3
+    },
+    {
+      "name": "Kyren Williams",
+      "team": "LAR",
+      "position": "RB",
+      "opponent": "KC",
+      "expectedTouchdowns": 0.5,
+      "probability": 36.8
+    },
+    {
+      "name": "Dak Prescott",
+      "team": "DAL",
       "position": "QB",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "SEA",
+      "expectedTouchdowns": 0.5,
+      "probability": 36.8
     },
     {
-      "name": "BBB WR3",
-      "team": "BBB",
+      "name": "Trey McBride",
+      "team": "ARI",
       "position": "WR",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "PHI",
+      "expectedTouchdowns": 0.4,
+      "probability": 36.2
     },
     {
-      "name": "BBB TE1",
-      "team": "BBB",
-      "position": "TE",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "BBB WR2",
-      "team": "BBB",
-      "position": "WR",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "BBB WR1",
-      "team": "BBB",
-      "position": "WR",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "AAA WR1",
-      "team": "AAA",
-      "position": "WR",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "AAA RB2",
-      "team": "AAA",
+      "name": "Omarion Hampton",
+      "team": "LAC",
       "position": "RB",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "TB",
+      "expectedTouchdowns": 0.4,
+      "probability": 36.1
     },
     {
-      "name": "AAA TE1",
-      "team": "AAA",
-      "position": "TE",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "AAA WR3",
-      "team": "AAA",
+      "name": "Kayshon Boutte",
+      "team": "HOU",
       "position": "WR",
-      "opponent": "BBB",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
+      "opponent": "PIT",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.8
     },
     {
-      "name": "BBB RB2",
-      "team": "BBB",
-      "position": "RB",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.9
-    },
-    {
-      "name": "BBB RB1",
-      "team": "BBB",
-      "position": "RB",
-      "opponent": "AAA",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.8
-    },
-    {
-      "name": "DDD RB1",
-      "team": "DDD",
-      "position": "RB",
-      "opponent": "CCC",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.5
-    },
-    {
-      "name": "DDD QB1",
-      "team": "DDD",
+      "name": "Cam Ward",
+      "team": "TEN",
       "position": "QB",
-      "opponent": "CCC",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.5
+      "opponent": "WSH",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.5
     },
     {
-      "name": "DDD WR1",
-      "team": "DDD",
+      "name": "Tyler Allgeier",
+      "team": "ARI",
+      "position": "RB",
+      "opponent": "PHI",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.3
+    },
+    {
+      "name": "DK Metcalf",
+      "team": "PIT",
       "position": "WR",
-      "opponent": "CCC",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.5
+      "opponent": "HOU",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.2
     },
     {
-      "name": "CCC QB1",
-      "team": "CCC",
+      "name": "DeVonta Smith",
+      "team": "PHI",
+      "position": "WR",
+      "opponent": "ARI",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.2
+    },
+    {
+      "name": "Cooper Kupp",
+      "team": "SEA",
+      "position": "WR",
+      "opponent": "DAL",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.1
+    },
+    {
+      "name": "Mitchell Evans",
+      "team": "CAR",
+      "position": "WR",
+      "opponent": "MIN",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.1
+    },
+    {
+      "name": "Dalton Schultz",
+      "team": "HOU",
+      "position": "WR",
+      "opponent": "PIT",
+      "expectedTouchdowns": 0.4,
+      "probability": 35.1
+    },
+    {
+      "name": "Josh Allen",
+      "team": "BUF",
       "position": "QB",
-      "opponent": "DDD",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.5
+      "opponent": "NE",
+      "expectedTouchdowns": 0.4,
+      "probability": 34.5
     },
     {
-      "name": "DDD TE1",
-      "team": "DDD",
-      "position": "TE",
-      "opponent": "CCC",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.5
-    },
-    {
-      "name": "CCC WR1",
-      "team": "CCC",
+      "name": "Amon-Ra St. Brown",
+      "team": "DET",
       "position": "WR",
-      "opponent": "DDD",
-      "expectedTouchdowns": 0.2,
-      "probability": 15.4
+      "opponent": "ATL",
+      "expectedTouchdowns": 0.4,
+      "probability": 34.3
+    },
+    {
+      "name": "Jameis Winston",
+      "team": "NYG",
+      "position": "QB",
+      "opponent": "SF",
+      "expectedTouchdowns": 0.4,
+      "probability": 34.1
+    },
+    {
+      "name": "Joe Burrow",
+      "team": "CIN",
+      "position": "QB",
+      "opponent": "CLE",
+      "expectedTouchdowns": 0.4,
+      "probability": 34.1
+    },
+    {
+      "name": "Devaughn Vele",
+      "team": "NO",
+      "position": "WR",
+      "opponent": "GB",
+      "expectedTouchdowns": 0.4,
+      "probability": 34.0
+    },
+    {
+      "name": "Malachi Fields",
+      "team": "NYG",
+      "position": "WR",
+      "opponent": "SF",
+      "expectedTouchdowns": 0.4,
+      "probability": 33.4
+    },
+    {
+      "name": "Justin Herbert",
+      "team": "LAC",
+      "position": "QB",
+      "opponent": "TB",
+      "expectedTouchdowns": 0.4,
+      "probability": 33.3
+    },
+    {
+      "name": "Elic Ayomanor",
+      "team": "TEN",
+      "position": "WR",
+      "opponent": "WSH",
+      "expectedTouchdowns": 0.4,
+      "probability": 33.0
+    },
+    {
+      "name": "Alvin Kamara",
+      "team": "NO",
+      "position": "WR",
+      "opponent": "GB",
+      "expectedTouchdowns": 0.4,
+      "probability": 32.7
+    },
+    {
+      "name": "T.J. Hockenson",
+      "team": "MIN",
+      "position": "WR",
+      "opponent": "CAR",
+      "expectedTouchdowns": 0.4,
+      "probability": 32.6
+    },
+    {
+      "name": "Trevor Lawrence",
+      "team": "JAX",
+      "position": "QB",
+      "opponent": "CHI",
+      "expectedTouchdowns": 0.4,
+      "probability": 32.5
+    },
+    {
+      "name": "Makai Lemon",
+      "team": "PHI",
+      "position": "WR",
+      "opponent": "ARI",
+      "expectedTouchdowns": 0.4,
+      "probability": 32.4
+    },
+    {
+      "name": "Travis Kelce",
+      "team": "KC",
+      "position": "WR",
+      "opponent": "LAR",
+      "expectedTouchdowns": 0.4,
+      "probability": 32.3
+    },
+    {
+      "name": "Jerry Jeudy",
+      "team": "CLE",
+      "position": "WR",
+      "opponent": "CIN",
+      "expectedTouchdowns": 0.4,
+      "probability": 31.7
+    },
+    {
+      "name": "Emeka Egbuka",
+      "team": "TB",
+      "position": "WR",
+      "opponent": "LAC",
+      "expectedTouchdowns": 0.4,
+      "probability": 31.4
+    },
+    {
+      "name": "Greg Dulcich",
+      "team": "MIA",
+      "position": "WR",
+      "opponent": "DEN",
+      "expectedTouchdowns": 0.4,
+      "probability": 31.3
+    },
+    {
+      "name": "Pat Freiermuth",
+      "team": "PIT",
+      "position": "WR",
+      "opponent": "HOU",
+      "expectedTouchdowns": 0.4,
+      "probability": 31.0
+    },
+    {
+      "name": "KC Concepcion",
+      "team": "CLE",
+      "position": "RB",
+      "opponent": "CIN",
+      "expectedTouchdowns": 0.4,
+      "probability": 30.9
+    },
+    {
+      "name": "Jonah Coleman",
+      "team": "DEN",
+      "position": "RB",
+      "opponent": "MIA",
+      "expectedTouchdowns": 0.4,
+      "probability": 30.8
+    },
+    {
+      "name": "Matthew Golden",
+      "team": "GB",
+      "position": "WR",
+      "opponent": "NO",
+      "expectedTouchdowns": 0.4,
+      "probability": 30.1
+    },
+    {
+      "name": "Mack Hollins",
+      "team": "NE",
+      "position": "WR",
+      "opponent": "BUF",
+      "expectedTouchdowns": 0.4,
+      "probability": 30.0
+    },
+    {
+      "name": "Michael Penix Jr.",
+      "team": "ATL",
+      "position": "QB",
+      "opponent": "DET",
+      "expectedTouchdowns": 0.4,
+      "probability": 29.8
+    },
+    {
+      "name": "Stefon Diggs",
+      "team": "WSH",
+      "position": "WR",
+      "opponent": "TEN",
+      "expectedTouchdowns": 0.3,
+      "probability": 29.2
+    },
+    {
+      "name": "Courtland Sutton",
+      "team": "DEN",
+      "position": "WR",
+      "opponent": "MIA",
+      "expectedTouchdowns": 0.3,
+      "probability": 29.1
+    },
+    {
+      "name": "Ollie Gordon II",
+      "team": "MIA",
+      "position": "RB",
+      "opponent": "DEN",
+      "expectedTouchdowns": 0.3,
+      "probability": 27.6
     }
   ],
-  "generatedAt": "2026-09-14T18:06:32.276791+00:00",
-  "isSample": true,
-  "note": "Sample projections generated from synthetic data for preview purposes. Run train.py with network access to ESPN for real projections."
+  "generatedAt": "2026-12-06T02:58:47.683144+00:00",
+  "isSample": false
 }

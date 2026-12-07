@@ -13,6 +13,10 @@ with its own client/server, README, and Dockerfile.
 - **[NBA Props Live](nba-dashboard/README.md)** (`nba-dashboard/`) — live NBA scores and leaders,
   daily player-prop projections (points, rebounds, assists, threes, steals, blocks), and a
   season-long tracker that saves and grades every projection.
+- **[PQC Lab](pqc-lab/README.md)** (`pqc-lab/`): post-quantum cryptography. A simulated Shor's
+  algorithm breaking RSA, a from-scratch ML-KEM verified against liboqs and Go, production
+  library examples (Go, OpenSSL 3.5, liboqs, pqcrypto), a migration plan, and a scanner that
+  audits codebases for quantum-vulnerable crypto.
 
 ---
 
@@ -135,3 +139,11 @@ Run, or any other Docker-based host — same persistence caveat applies unless y
   It's fine for this project; swap in `better-sqlite3` or Postgres if you want to harden it.
 - Auth is a minimal JWT + bcrypt setup for demo purposes, not production-hardened (no rate
   limiting, password reset, email verification, etc).
+
+## License
+
+Copyright 2026 pillaidinu-dev
+
+Licensed under the [Apache License, Version 2.0](LICENSE). You may use, modify and distribute this
+code, including commercially, provided you keep the copyright and license notices. The license
+also grants a patent license from contributors and is provided without warranty.

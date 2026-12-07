@@ -199,3 +199,36 @@ jobs:
 
           echo "Server did not become healthy in time" >&2
           exit 1
+
+  pqc-lab:
+    name: PQC Lab (tests + quantum-readiness scan)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pqc-lab
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      # liboqs-python is left out because it compiles liboqs from source (slow);
+      # its interop tests skip, and the Go stdlib interop tests still run.
+      - run: pip install pytest numpy cryptography pqcrypto
+      - run: python -m pytest -q tests -rs
+      - run: python integrations/python/pqcrypto_demo.py
+      - run: go vet ./... && go run . tls
+        working-directory: pqc-lab/integrations/go
+
+      - name: Scan the repo for quantum-vulnerable crypto
+        working-directory: .
+        run: |
+          python pqc-lab/audit/pqscan.py . --exclude pqc-lab --format md --out pqscan.md
+          cat pqscan.md >> "$GITHUB_STEP_SUMMARY"
+          python pqc-lab/audit/pqscan.py . --exclude pqc-lab --fail-on high

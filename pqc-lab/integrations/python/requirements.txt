@@ -1,0 +1,5 @@
+# liboqs-python builds liboqs from source on first import if it isn't installed
+# (needs cmake + a C compiler, and takes a few minutes the first time).
+liboqs-python>=0.14
+pqcrypto>=1.0
+cryptography>=44

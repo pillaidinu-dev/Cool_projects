@@ -56,8 +56,13 @@ python audit/pqscan.py /path/to/your/repo --format md --out audit.md
 
 ## The educational ML-KEM is verified, not just self-consistent
 
-`edu/mlkem.py` follows FIPS 203 algorithm by algorithm. The test suite checks that it is
-**byte-for-byte identical** to two independent production implementations:
+`edu/mlkem.py` follows FIPS 203 algorithm by algorithm. It passes **all 241 of NIST's official
+ACVP known-answer vectors** for ML-KEM: key generation, encapsulation, decapsulation (including
+tampered ciphertexts) and the key validity checks, at all three security levels. The vectors
+and their source are in [`tests/vectors/`](tests/vectors/README.md).
+
+The test suite also checks that it is **byte-for-byte identical** to two independent production
+implementations:
 
 - **liboqs**: identical keys from the same seed for all three parameter sets; ciphertexts and
   shared secrets interoperate in both directions; matching implicit-rejection keys on tampered

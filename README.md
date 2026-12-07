@@ -13,6 +13,10 @@ with its own client/server, README, and Dockerfile.
 - **[NBA Props Live](nba-dashboard/README.md)** (`nba-dashboard/`) — live NBA scores and leaders,
   daily player-prop projections (points, rebounds, assists, threes, steals, blocks), and a
   season-long tracker that saves and grades every projection.
+- **[PQC Lab](pqc-lab/README.md)** (`pqc-lab/`): post-quantum cryptography. A simulated Shor's
+  algorithm breaking RSA, a from-scratch ML-KEM verified against liboqs and Go, production
+  library examples (Go, OpenSSL 3.5, liboqs, pqcrypto), a migration plan, and a scanner that
+  audits codebases for quantum-vulnerable crypto.
 
 ---
 

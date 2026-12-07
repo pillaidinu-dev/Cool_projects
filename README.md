@@ -139,3 +139,11 @@ Run, or any other Docker-based host — same persistence caveat applies unless y
   It's fine for this project; swap in `better-sqlite3` or Postgres if you want to harden it.
 - Auth is a minimal JWT + bcrypt setup for demo purposes, not production-hardened (no rate
   limiting, password reset, email verification, etc).
+
+## License
+
+Copyright 2026 pillaidinu-dev
+
+Licensed under the [Apache License, Version 2.0](LICENSE). You may use, modify and distribute this
+code, including commercially, provided you keep the copyright and license notices. The license
+also grants a patent license from contributors and is provided without warranty.

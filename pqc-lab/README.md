@@ -101,3 +101,7 @@ classical half of a hybrid.
 It's a pattern scanner: use it to triage, then confirm by reading the code. Suppress a line with
 `pqscan: ignore`, or a file with `pqscan: ignore-file`. The scanner has no dependencies;
 `cryptography`, if installed, lets it identify the key types inside certificates.
+
+## License
+
+Apache License 2.0, as for the rest of this repository. See [`LICENSE`](../LICENSE).

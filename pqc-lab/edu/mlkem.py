@@ -357,15 +357,30 @@ def keygen(p: Params = ML_KEM_768, seed: bytes | None = None) -> tuple[bytes, by
     return keygen_internal(p, seed[:32], seed[32:])
 
 
-def encaps(p: Params, ek: bytes, m: bytes | None = None) -> tuple[bytes, bytes]:
-    """Algorithm 20. Returns (shared_key, ciphertext)."""
+def check_encaps_key(p: Params, ek: bytes) -> None:
+    """FIPS 203 section 7.2 input checks on an encapsulation key: the length,
+    and the modulus check (every 12-bit coefficient must already be < q)."""
     if len(ek) != p.ek_len:
         raise ValueError("bad encapsulation key length")
-    # Modulus check: every 12-bit coefficient must already be < q.
     for i in range(p.k):
         chunk = ek[384 * i: 384 * (i + 1)]
         if byte_encode(12, byte_decode(12, chunk)) != chunk:
             raise ValueError("encapsulation key failed modulus check")
+
+
+def check_decaps_key(p: Params, dk: bytes) -> None:
+    """FIPS 203 section 7.3 input checks on a decapsulation key: the length,
+    and the hash check (the stored H(ek) must match the embedded ek)."""
+    if len(dk) != p.dk_len:
+        raise ValueError("bad decapsulation key length")
+    k = p.k
+    if H(dk[384 * k: 768 * k + 32]) != dk[768 * k + 32: 768 * k + 64]:
+        raise ValueError("decapsulation key failed hash check")
+
+
+def encaps(p: Params, ek: bytes, m: bytes | None = None) -> tuple[bytes, bytes]:
+    """Algorithm 20. Returns (shared_key, ciphertext)."""
+    check_encaps_key(p, ek)
     if m is None:
         m = os.urandom(32)
     return encaps_internal(p, ek, m)
@@ -375,11 +390,7 @@ def decaps(p: Params, dk: bytes, c: bytes) -> bytes:
     """Algorithm 21."""
     if len(c) != p.ct_len:
         raise ValueError("bad ciphertext length")
-    if len(dk) != p.dk_len:
-        raise ValueError("bad decapsulation key length")
-    k = p.k
-    if H(dk[384 * k: 768 * k + 32]) != dk[768 * k + 32: 768 * k + 64]:
-        raise ValueError("decapsulation key failed hash check")
+    check_decaps_key(p, dk)
     return decaps_internal(p, dk, c)
 
 

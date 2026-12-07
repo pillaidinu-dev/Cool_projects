@@ -129,6 +129,13 @@ I can wire that up.
 `docker run -p 4000:4000 plansync`), so this also deploys as-is to Fly.io, Railway, Google Cloud
 Run, or any other Docker-based host — same persistence caveat applies unless you attach a volume.
 
+**Required: set `JWT_SECRET`.** The Docker image runs with `NODE_ENV=production`, and in that mode
+the server refuses to start unless `JWT_SECRET` is set to your own random value (it exits with an
+error if it's missing or still the dev default `dev-secret-change-me`). Generate one with
+`openssl rand -hex 32` and set it as a secret/env var on your host, e.g.
+`docker run -p 4000:4000 -e JWT_SECRET=$(openssl rand -hex 32) plansync`. Render's blueprint does
+this for you; locally (without `NODE_ENV=production`) the dev fallback is still used.
+
 ## Notes
 
 - `node:sqlite` is still experimental in Node — you'll see a one-line warning on server start.

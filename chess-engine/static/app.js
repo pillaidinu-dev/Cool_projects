@@ -1,30 +1,43 @@
 "use strict";
 
 // Gambit web client. The server is stateless: we send the start FEN and the moves.
+// Two modes share one board: "play" (against the engine) and "study" (analysis board).
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 const TEXT_STYLE = "︎"; // ask for the text (not emoji) presentation
 const ELO = { 1: 600, 2: 800, 3: 1000, 4: 1200, 5: 1350, 6: 1500, 7: 1650, 8: 1800, 9: 1900, 10: 2000 };
-const SOURCE_LABEL = { book: "Opening book", tablebase: "Tablebase", search: "Search" };
+const SOURCE_LABEL = { book: "Opening book", tablebase: "Tablebase", search: "Search", final: "Game over" };
+const MARK_SYMBOL = { inaccuracy: "?!", mistake: "?", blunder: "??" };
+const MARK_NAME = { inaccuracy: "an inaccuracy", mistake: "a mistake", blunder: "a blunder" };
+const MARK_COLOR = { inaccuracy: "#e6c34a", mistake: "#f0913a", blunder: "#ef5350" };
+const LIVE_ANALYSIS_TIME = 1.0;
+const MAX_PGN_FILE = 4 * 1024 * 1024;
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const app = {
-  startFen: START_FEN,
-  moves: [],
+  mode: "play",
+  startFen: START_FEN,  // the line currently on the board ...
+  moves: [],            // ... as sent to the server
   pos: null,            // last /api/state response
   player: "white",
   level: Number(localStorage.getItem("gambit.level") || 5),
   flipped: false,
-  analysis: false,
   showEval: localStorage.getItem("gambit.showEval") !== "0",
   thinking: false,
-  token: 0,             // bumps whenever the game changes, to drop stale responses
+  token: 0,             // bumps whenever the position changes, to drop stale responses
   selected: null,
   arrows: [],
   lastEval: null,
   lastInfo: null,
+  playView: null,       // saved play-mode game while studying
+  studyFlipped: false,
+  games: [],            // games from the last PGN load
+  study: null,
+  cache: new Map(),     // line -> {time, analysis}
+  analyzeTimer: null,
 };
 
 // ---------------------------------------------------------------- server
@@ -41,6 +54,28 @@ async function api(path, body) {
 }
 
 const payload = (extra = {}) => ({ fen: app.startFen, moves: app.moves, ...extra });
+const lineKey = (fen, moves) => fen + "|" + moves.join(" ");
+
+function cacheGet(key, time) {
+  const hit = app.cache.get(key);
+  return hit && hit.time >= time ? hit.analysis : null;
+}
+
+function cachePut(key, time, analysis) {
+  const hit = app.cache.get(key);
+  if (hit && hit.time > time) return;
+  app.cache.set(key, { time, analysis });
+  if (app.cache.size > 3000) app.cache.delete(app.cache.keys().next().value);
+}
+
+async function fetchAnalysis(fen, moves, time) {
+  const key = lineKey(fen, moves);
+  const hit = cacheGet(key, time);
+  if (hit) return hit;
+  const data = await api("/api/analyze", { fen, moves, time });
+  if (data.analysis) cachePut(key, time, data.analysis);
+  return data.analysis;
+}
 
 // --------------------------------------------------------------- helpers
 
@@ -60,7 +95,19 @@ function parseFen(fen) {
 
 const colorOf = (piece) => (piece === piece.toUpperCase() ? "white" : "black");
 const turnOf = () => (app.pos ? app.pos.turn : "white");
-const engineToMove = () => !app.analysis && app.pos && !app.pos.status.over && turnOf() !== app.player;
+const blackStarts = (fen) => fen.split(" ")[1] === "b";
+const engineToMove = () => app.mode === "play" && app.pos && !app.pos.status.over && turnOf() !== app.player;
+
+function moveNumber(i, fen) {
+  // i = index of the move in the line, counted from the start position
+  const k = i + (blackStarts(fen) ? 1 : 0);
+  return { num: Number(fen.split(" ")[5] || 1) + Math.floor(k / 2), white: k % 2 === 0 };
+}
+
+function moveLabel(i, san, fen) {
+  const { num, white } = moveNumber(i, fen);
+  return white ? `${num}.${san}` : `${num}...${san}`;
+}
 
 function squareXY(sq) {
   const f = "abcdefgh".indexOf(sq[0]);
@@ -70,6 +117,7 @@ function squareXY(sq) {
 
 function formatEval(ev) {
   if (!ev) return "—";
+  if (ev.result) return ev.result === "1/2-1/2" ? "½-½" : ev.result;
   if (ev.tb !== undefined) {
     if (ev.tb >= 2) return "White wins (tablebase)";
     if (ev.tb <= -2) return "Black wins (tablebase)";
@@ -80,16 +128,32 @@ function formatEval(ev) {
   return (p > 0 ? "+" : "") + p.toFixed(2);
 }
 
-function evalShare(ev) {
-  // White's share of the bar, 0..100.
-  if (!ev) return 50;
-  if (ev.mate !== undefined) return ev.mate > 0 ? 100 : 0;
-  const cp = ev.cp || 0;
-  return 50 + 50 * (2 / (1 + Math.exp(-cp / 350)) - 1);
+function compactEval(ev) {
+  if (!ev) return "?";
+  if (ev.result) return formatEval(ev);
+  if (ev.mate !== undefined) return (ev.mate > 0 ? "+M" : "-M") + Math.abs(ev.mate);
+  const p = (ev.cp || 0) / 100;
+  return (p > 0 ? "+" : "") + p.toFixed(1);
+}
+
+// White's winning chances, 0..1 (the curve Lichess uses for its game reviews).
+function winProb(ev) {
+  if (!ev) return 0.5;
+  if (ev.result) return ev.result === "1-0" ? 1 : ev.result === "0-1" ? 0 : 0.5;
+  if (ev.mate !== undefined) return ev.mate > 0 ? 1 : 0;
+  return 1 / (1 + Math.exp(-0.00368208 * (ev.cp || 0)));
+}
+
+function cpOf(ev) {
+  if (!ev) return 0;
+  if (ev.result) return ev.result === "1-0" ? 1000 : ev.result === "0-1" ? -1000 : 0;
+  if (ev.mate !== undefined) return ev.mate > 0 ? 1000 : -1000;
+  return Math.max(-1000, Math.min(1000, ev.cp || 0));
 }
 
 function shortEval(ev) {
   if (!ev) return "0.0";
+  if (ev.result) return ev.result === "1/2-1/2" ? "½" : ev.result;
   if (ev.tb !== undefined) return ev.tb >= 2 ? "1-0" : ev.tb <= -2 ? "0-1" : "½";
   if (ev.mate !== undefined) return "M" + Math.abs(ev.mate);
   return Math.abs(ev.cp / 100).toFixed(1);
@@ -102,11 +166,9 @@ function renderBoard() {
   board.innerHTML = "";
   const pieces = parseFen(app.pos.fen);
   const last = app.pos.last_move;
-  const targets = new Map();
+  const targets = new Set();
   if (app.selected) {
-    for (const uci of app.pos.legal) {
-      if (uci.startsWith(app.selected)) targets.set(uci.slice(2, 4), true);
-    }
+    for (const uci of app.pos.legal) if (uci.startsWith(app.selected)) targets.add(uci.slice(2, 4));
   }
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
@@ -121,9 +183,8 @@ function renderBoard() {
       if (app.pos.check === sq) el.classList.add("check");
       if (targets.has(sq)) {
         el.classList.add("target");
-        if (pieces[sq] || (pieces[app.selected] || "").toLowerCase() === "p" && sq[0] !== app.selected[0]) {
-          el.classList.add("capture");
-        }
+        const movingPawn = (pieces[app.selected] || "").toLowerCase() === "p";
+        if (pieces[sq] || (movingPawn && sq[0] !== app.selected[0])) el.classList.add("capture");
       }
       if (x === 0) el.insertAdjacentHTML("beforeend", `<span class="coord rank">${r + 1}</span>`);
       if (y === 7) el.insertAdjacentHTML("beforeend", `<span class="coord file">${"abcdefgh"[f]}</span>`);
@@ -147,8 +208,7 @@ function renderArrows() {
     const from = squareXY(a.uci.slice(0, 2));
     const to = squareXY(a.uci.slice(2, 4));
     const dx = to.x - from.x, dy = to.y - from.y;
-    const len = Math.hypot(dx, dy);
-    const shorten = 0.32 / len;
+    const shorten = 0.32 / Math.hypot(dx, dy);
     const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
     line.setAttribute("x1", from.x + 0.5);
     line.setAttribute("y1", from.y + 0.5);
@@ -167,17 +227,18 @@ function renderStatus() {
   if (st.over) {
     let msg;
     if (st.reason === "checkmate") {
-      const winner = st.result === "1-0" ? "white" : "black";
-      msg = app.analysis ? `Checkmate — ${winner} wins`
-        : winner === app.player ? "Checkmate — you win!" : "Checkmate — Gambit wins";
+      const winner = st.result === "1-0" ? "White" : "Black";
+      if (app.mode === "study") msg = `Checkmate — ${winner} wins`;
+      else msg = winner.toLowerCase() === app.player ? "Checkmate — you win!" : "Checkmate — Gambit wins";
     } else {
       msg = `Draw by ${st.reason}`;
     }
     s.textContent = `${msg} (${st.result})`;
   } else if (app.thinking) {
     s.textContent = "Gambit is thinking";
-  } else if (app.analysis) {
-    s.textContent = `Analysis — ${turnOf()} to move`;
+  } else if (app.mode === "study") {
+    const side = turnOf() === "white" ? "White" : "Black";
+    s.textContent = `${side} to move` + (app.study.variation ? " · your line" : "");
   } else {
     s.textContent = app.pos.check ? "Check! Your move" : "Your move";
   }
@@ -187,19 +248,54 @@ function renderStatus() {
 function renderMoves() {
   const ol = $("moves");
   ol.innerHTML = "";
-  const blackFirst = app.startFen.split(" ")[1] === "b";
-  const startNo = Number(app.startFen.split(" ")[5] || 1);
-  const sans = blackFirst ? ["…", ...app.pos.san] : app.pos.san;
-  for (let i = 0; i < sans.length; i += 2) {
+  const study = app.mode === "study" ? app.study : null;
+  const fen = study ? study.startFen : app.startFen;
+  const sans = study ? study.mainSan : app.pos.san;
+  const marks = study && study.review ? study.review.marks : [];
+  const currentIdx = study ? (study.variation ? -1 : study.ply - 1) : sans.length - 1;
+  const baseIdx = study && study.variation ? study.variation.base - 1 : -2;
+  ol.classList.toggle("clickable", !!study);
+
+  const cell = (i) => {
+    if (i < 0 || i >= sans.length) return `<span class="mv">${i < 0 ? "…" : ""}</span>`;
+    const mark = marks[i];
+    const cls = ["mv"];
+    if (i === currentIdx) cls.push("current");
+    if (i === baseIdx) cls.push("base");
+    if (mark === "book") cls.push("book");
+    const sym = MARK_SYMBOL[mark] ? `<span class="mark ${mark}">${MARK_SYMBOL[mark]}</span>` : "";
+    return `<span class="${cls.join(" ")}" data-ply="${i + 1}">${esc(sans[i])}${sym}</span>`;
+  };
+
+  const offset = blackStarts(fen) ? 1 : 0;
+  const startNo = Number(fen.split(" ")[5] || 1);
+  for (let k = 0; k < sans.length + offset; k += 2) {
     const li = document.createElement("li");
-    const isLast = (k) => k === sans.length - 1;
-    li.innerHTML =
-      `<span class="num">${startNo + i / 2}.</span>` +
-      `<span class="mv ${isLast(i) ? "current" : ""}">${sans[i]}</span>` +
-      `<span class="mv ${isLast(i + 1) ? "current" : ""}">${sans[i + 1] || ""}</span>`;
+    li.innerHTML = `<span class="num">${startNo + k / 2}.</span>${cell(k - offset)}${cell(k + 1 - offset)}`;
     ol.appendChild(li);
   }
-  ol.scrollTop = ol.scrollHeight;
+  const cur = ol.querySelector(".current");
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+  else if (!study) ol.scrollTop = ol.scrollHeight;
+  renderVariation();
+}
+
+function renderVariation() {
+  const box = $("variationLine");
+  const v = app.mode === "study" && app.study.variation;
+  box.hidden = !v;
+  $("variationBar").hidden = !v;
+  if (!v) return;
+  const fen = app.study.startFen;
+  const parts = v.moves.map((_, k) => {
+    const san = v.sans[k] || "…";
+    const cls = k === v.idx - 1 ? "vm current" : "vm";
+    // Standard notation: number every White move, and Black's only when it starts the line.
+    const { white } = moveNumber(v.base + k, fen);
+    const text = white || k === 0 ? moveLabel(v.base + k, san, fen) : san;
+    return `<span class="${cls}" data-vidx="${k + 1}">${esc(text)}</span>`;
+  });
+  box.innerHTML = `Your line: ${parts.join(" ")}`;
 }
 
 function renderEval(ev) {
@@ -207,13 +303,11 @@ function renderEval(ev) {
   const bar = $("evalBar");
   bar.classList.toggle("hidden", !app.showEval);
   bar.classList.toggle("flipped", app.flipped);
-  const share = evalShare(app.lastEval);
+  const share = 100 * winProb(app.lastEval);
   $("evalFill").style.height = share + "%";
   const label = $("evalLabel");
   label.textContent = shortEval(app.lastEval);
-  // Put the number on the side that is ahead.
-  const whiteAhead = share >= 50;
-  const atBottom = whiteAhead !== app.flipped;
+  const atBottom = (share >= 50) !== app.flipped;   // the number sits on the side that is ahead
   label.style.top = atBottom ? "auto" : "4px";
   label.style.bottom = atBottom ? "4px" : "auto";
 }
@@ -225,7 +319,8 @@ function renderInfo(info) {
     $("infoPv").textContent = "";
     return;
   }
-  $("infoSource").innerHTML = `<span class="badge ${info.source}">${SOURCE_LABEL[info.source] || info.source}</span>`;
+  const src = SOURCE_LABEL[info.source] || info.source || "—";
+  $("infoSource").innerHTML = info.source ? `<span class="badge ${esc(info.source)}">${esc(src)}</span>` : "—";
   let evalText = app.showEval ? formatEval(info.eval) : "hidden";
   if (info.tablebase && app.showEval) {
     const tb = info.tablebase;
@@ -245,10 +340,25 @@ function renderControls() {
   $("levelValue").textContent = app.level;
   $("levelElo").textContent = `(~${ELO[app.level]} Elo)`;
   $("level").value = app.level;
-  $("undo").disabled = app.moves.length === 0;
-  $("hint").disabled = app.thinking || app.pos.status.over;
   $("showEval").checked = app.showEval;
-  $("analysisMode").checked = app.analysis;
+  if (app.mode === "play") {
+    $("undo").disabled = app.moves.length === 0;
+    $("hint").disabled = app.thinking || app.pos.status.over;
+    $("studyThis").disabled = app.moves.length === 0;
+    return;
+  }
+  const s = app.study;
+  const v = s.variation;
+  const atStart = !v && s.ply === 0;
+  const atEnd = v ? v.idx >= v.moves.length : s.ply >= s.mainline.length;
+  $("navFirst").disabled = atStart;
+  $("navPrev").disabled = atStart;
+  $("navNext").disabled = atEnd;
+  $("navLast").disabled = !v && s.ply >= s.mainline.length;
+  const running = s.review && s.review.running;
+  $("reviewBtn").textContent = running ? "Stop" : s.review ? "Review again" : "Review game";
+  $("reviewBtn").disabled = !running && s.mainline.length === 0;
+  $("reviewTime").disabled = !!running;
 }
 
 function render() {
@@ -257,9 +367,13 @@ function render() {
   renderMoves();
   renderEval();
   renderControls();
+  if (app.mode === "study") {
+    renderGameHeader();
+    renderReview();
+  }
 }
 
-// ------------------------------------------------------------- game flow
+// ------------------------------------------------------------- play mode
 
 async function refresh() {
   const token = app.token;
@@ -271,11 +385,10 @@ async function refresh() {
   return true;
 }
 
-async function afterPositionChange() {
+async function afterPlayMove() {
   app.arrows = [];
   if (!(await refresh())) return;
-  if (app.analysis) analyzeNow();
-  else if (engineToMove()) engineMove();
+  if (engineToMove()) engineMove();
 }
 
 async function engineMove() {
@@ -302,18 +415,413 @@ async function engineMove() {
   }
 }
 
-async function analyzeNow(kind = "best", time = 1.5) {
-  if (app.pos.status.over) return;
-  const token = app.token;
-  const data = await api("/api/analyze", payload({ time }));
-  if (token !== app.token || !data.analysis) return;
-  const a = data.analysis;
+function showAnalysis(a, kind = "best") {
   if (a.eval) renderEval(a.eval);
   renderInfo(a);
-  app.arrows = [{ uci: a.move, kind }];
+  app.arrows = a.move ? [{ uci: a.move, kind }] : [];
   renderArrows();
-  return a;
 }
+
+async function analyzeNow(kind = "best", time = LIVE_ANALYSIS_TIME) {
+  if (!app.pos || app.pos.status.over) return null;
+  const token = app.token;
+  try {
+    const a = await fetchAnalysis(app.startFen, app.moves.slice(), time);
+    if (token !== app.token || !a) return null;
+    showAnalysis(a, kind);
+    return a;
+  } catch (err) {
+    if (token === app.token) $("status").textContent = "Analysis error: " + err.message;
+    return null;
+  }
+}
+
+function newGame(fen = START_FEN) {
+  app.token++;
+  app.thinking = false;
+  app.startFen = fen;
+  app.moves = [];
+  app.arrows = [];
+  app.lastEval = null;
+  const choice = $("color").value;
+  app.player = choice === "random" ? (Math.random() < 0.5 ? "white" : "black") : choice;
+  app.flipped = app.player === "black";
+  renderInfo(null);
+  afterPlayMove();
+}
+
+// ------------------------------------------------------------ study mode
+
+function newStudy(game) {
+  return {
+    headers: game ? game.headers : null,
+    startFen: game ? game.fen : START_FEN,
+    mainline: game ? [...game.moves] : [],
+    mainSan: game ? [...game.san] : [],
+    editable: !game,       // the free board: your moves extend the main line
+    ply: game && game.ply ? game.ply : 0,
+    variation: null,       // {base, moves, sans, idx}: your own line branching off at ply `base`
+    review: null,
+    error: game ? game.error : null,
+  };
+}
+
+function studyLine() {
+  const s = app.study;
+  if (s.variation) return s.mainline.slice(0, s.variation.base).concat(s.variation.moves.slice(0, s.variation.idx));
+  return s.mainline.slice(0, s.ply);
+}
+
+async function showStudyPosition() {
+  const s = app.study;
+  app.token++;
+  clearTimeout(app.analyzeTimer);
+  app.startFen = s.startFen;
+  app.moves = studyLine();
+  app.arrows = [];
+  if (!(await refresh())) return;
+  if (s.variation) {
+    const sans = app.pos.san.slice(s.variation.base);
+    sans.forEach((san, k) => { s.variation.sans[k] = san; });
+    renderVariation();
+  } else if (s.editable) {
+    app.pos.san.forEach((san, k) => { s.mainSan[k] = san; });
+    renderMoves();
+  }
+  scheduleAnalysis();
+}
+
+function reviewResultHere() {
+  const s = app.study;
+  if (!s.review || s.variation) return null;
+  return s.review.results[s.ply] || null;
+}
+
+function scheduleAnalysis() {
+  clearTimeout(app.analyzeTimer);
+  const s = app.study;
+  if (!$("engineOn").checked) {
+    app.arrows = [];
+    renderArrows();
+    renderInfo(null);
+    renderEval(null);
+    return;
+  }
+  const known = cacheGet(lineKey(app.startFen, app.moves), 0) || reviewResultHere();
+  if (known) showAnalysis(known);
+  if (app.pos.status.over) {
+    const r = app.pos.status.result;
+    renderEval({ result: r });
+    renderInfo({ source: "final", eval: { result: r } });
+    return;
+  }
+  if (s.review && s.review.running && known) return;   // the review will refine it
+  if (cacheGet(lineKey(app.startFen, app.moves), LIVE_ANALYSIS_TIME)) return;
+  if (!known) renderInfo(null);
+  // Wait a moment so that stepping quickly through a game does not queue searches.
+  app.analyzeTimer = setTimeout(() => analyzeNow("best", LIVE_ANALYSIS_TIME), 250);
+}
+
+function studyMove(uci) {
+  const s = app.study;
+  const v = s.variation;
+  if (v) {
+    if (v.moves[v.idx] !== uci) {
+      v.moves = v.moves.slice(0, v.idx).concat(uci);
+      v.sans = v.sans.slice(0, v.idx);
+    }
+    v.idx++;
+  } else if (s.mainline[s.ply] === uci) {
+    s.ply++;
+  } else if (s.editable) {
+    s.mainline = s.mainline.slice(0, s.ply).concat(uci);
+    s.mainSan = s.mainSan.slice(0, s.ply);
+    s.ply++;
+    stopReview();
+    s.review = null;
+  } else {
+    s.variation = { base: s.ply, moves: [uci], sans: [], idx: 1 };
+  }
+  showStudyPosition();
+}
+
+function goTo(ply) {
+  const s = app.study;
+  s.variation = null;
+  s.ply = Math.max(0, Math.min(s.mainline.length, ply));
+  showStudyPosition();
+}
+
+function navNext() {
+  const s = app.study;
+  const v = s.variation;
+  if (v) {
+    if (v.idx >= v.moves.length) return;
+    v.idx++;
+  } else {
+    if (s.ply >= s.mainline.length) return;
+    s.ply++;
+  }
+  showStudyPosition();
+}
+
+function navPrev() {
+  const s = app.study;
+  const v = s.variation;
+  if (v) {
+    if (v.idx > 1) v.idx--;
+    else { s.ply = v.base; s.variation = null; }
+  } else {
+    if (s.ply === 0) return;
+    s.ply--;
+  }
+  showStudyPosition();
+}
+
+function renderGameHeader() {
+  const s = app.study;
+  const h = s.headers;
+  let html;
+  if (!h) {
+    html = `<div class="meta">Free analysis board: move the pieces for either side, or load a game below.</div>`;
+  } else {
+    const side = (name, elo) => esc(name || "?") + (elo ? ` <span class="meta">(${esc(elo)})</span>` : "");
+    const meta = [h.Event, h.Round && `Round ${h.Round}`, h.Date, h.Result].filter(Boolean).map(esc).join(" · ");
+    html = `<div class="players">${side(h.White, h.WhiteElo)} – ${side(h.Black, h.BlackElo)}</div>` +
+      (meta ? `<div class="meta">${meta}</div>` : "");
+  }
+  if (s.error) html += `<div class="error">PGN problem: ${esc(s.error)}. Moves after it were skipped.</div>`;
+  $("gameHeader").innerHTML = html;
+}
+
+function renderPicker() {
+  const picker = $("gamePicker");
+  picker.hidden = app.games.length < 2;
+  picker.innerHTML = "";
+  app.games.forEach((g, i) => {
+    const h = g.headers;
+    const opt = document.createElement("option");
+    opt.value = i;
+    const round = h.Round ? ` · R${h.Round}` : "";
+    opt.textContent = `${i + 1}. ${h.White || "?"} – ${h.Black || "?"} ${h.Result || ""}${round}`;
+    picker.appendChild(opt);
+  });
+}
+
+function openGame(i) {
+  stopReview();
+  app.study = newStudy(app.games[i]);
+  $("gamePicker").value = i;
+  app.flipped = false;
+  showStudyPosition();
+}
+
+async function loadPgnText(text) {
+  $("pgnError").textContent = "";
+  try {
+    const data = await api("/api/pgn", { pgn: text });
+    app.games = data.games;
+    renderPicker();
+    $("loadBox").open = false;
+    openGame(0);
+  } catch (err) {
+    $("pgnError").textContent = err.message;
+  }
+}
+
+// ----------------------------------------------------------- game review
+
+function moverIsWhite(i) {
+  return moveNumber(i, app.study.startFen).white;
+}
+
+function finalResult(s, i) {
+  // Analysis of a finished position comes back empty: score it from the result.
+  const lastSan = s.mainSan[i - 1] || "";
+  const result = lastSan.endsWith("#") ? (moverIsWhite(i - 1) ? "1-0" : "0-1") : "1/2-1/2";
+  return { source: "final", eval: { result }, move: null, san: null, pv: [], pv_uci: [], book: [] };
+}
+
+function classify(review, s, i) {
+  const before = review.results[i];
+  const after = review.results[i + 1];
+  if (!before || !after) return;
+  const white = moverIsWhite(i);
+  const sign = white ? 1 : -1;
+  const lossWp = sign * (winProb(before.eval) - winProb(after.eval));
+  const cpLoss = Math.max(0, sign * (cpOf(before.eval) - cpOf(after.eval)));
+  let mark = null;
+  if (before.book && before.book.includes(s.mainSan[i])) mark = "book";
+  else if (s.mainline[i] === before.move) mark = "best";
+  else if (lossWp >= 0.15) mark = "blunder";
+  else if (lossWp >= 0.10) mark = "mistake";
+  else if (lossWp >= 0.05) mark = "inaccuracy";
+  review.marks[i] = mark;
+  review.cpLoss[i] = mark === "book" || mark === "best" ? 0 : cpLoss;
+}
+
+function stopReview() {
+  if (app.study && app.study.review) app.study.review.running = false;
+}
+
+async function runReview() {
+  const s = app.study;
+  if (s.review && s.review.running) { stopReview(); renderControls(); return; }
+  const n = s.mainline.length;
+  if (!n) return;
+  const time = Number($("reviewTime").value);
+  const review = {
+    results: new Array(n + 1).fill(null),
+    marks: new Array(n).fill(null),
+    cpLoss: new Array(n).fill(null),
+    running: true,
+    done: 0,
+    time,
+    error: null,
+  };
+  s.review = review;
+  renderControls();
+  renderReview();
+  for (let i = 0; i <= n; i++) {
+    if (!review.running || app.study !== s || s.review !== review) break;
+    let a;
+    try {
+      a = await fetchAnalysis(s.startFen, s.mainline.slice(0, i), time);
+    } catch (err) {
+      review.error = err.message;
+      break;
+    }
+    if (s.review !== review) return;
+    review.results[i] = a || finalResult(s, i);
+    review.done = i + 1;
+    if (i > 0) classify(review, s, i - 1);
+    if (app.mode === "study" && app.study === s) {
+      renderReview();
+      renderMoves();
+      if (!s.variation && s.ply === i && $("engineOn").checked) showAnalysis(review.results[i]);
+    }
+  }
+  review.running = false;
+  if (app.study === s) {
+    renderControls();
+    renderReview();
+    renderMoves();
+  }
+}
+
+function renderReview() {
+  const s = app.study;
+  const review = s.review;
+  const show = !!review;
+  $("reviewProgress").hidden = !(review && (review.running || review.error));
+  $("graphBox").hidden = !show;
+  $("reviewSummary").hidden = !(review && review.done > 1);
+  if (!show) { $("insight").hidden = true; return; }
+
+  const total = s.mainline.length + 1;
+  $("reviewFill").style.width = `${(100 * review.done) / total}%`;
+  $("reviewText").textContent = review.error
+    ? `Stopped: ${review.error}`
+    : `Analyzing position ${Math.min(review.done + 1, total)} of ${total}`;
+  renderGraph();
+  renderSummary();
+  renderInsight();
+}
+
+function renderGraph() {
+  const s = app.study;
+  const review = s.review;
+  const svg = $("graph");
+  const W = 300, H = 80;
+  const n = Math.max(1, s.mainline.length);
+  const pts = [];
+  review.results.forEach((r, i) => { if (r) pts.push([(i / n) * W, H * (1 - winProb(r.eval))]); });
+  let html = "";
+  if (pts.length) {
+    const lastX = pts[pts.length - 1][0];
+    const line = pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    html += `<polygon class="area" points="0,${H} ${line} ${lastX.toFixed(1)},${H}"/>`;
+  }
+  html += `<line class="mid" x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/>`;
+  review.marks.forEach((m, i) => {
+    const r = review.results[i + 1];
+    if (!MARK_COLOR[m] || !r) return;
+    const x = ((i + 1) / n) * W, y = H * (1 - winProb(r.eval));
+    html += `<circle class="dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="${MARK_COLOR[m]}"/>`;
+  });
+  const ply = s.variation ? s.variation.base : s.ply;
+  const cx = (ply / n) * W;
+  html += `<line class="cursor" x1="${cx}" y1="0" x2="${cx}" y2="${H}"/>`;
+  svg.innerHTML = html;
+}
+
+function renderSummary() {
+  const s = app.study;
+  const review = s.review;
+  const stats = { white: { inaccuracy: 0, mistake: 0, blunder: 0, loss: 0, n: 0 },
+                  black: { inaccuracy: 0, mistake: 0, blunder: 0, loss: 0, n: 0 } };
+  review.marks.forEach((m, i) => {
+    if (review.cpLoss[i] === null) return;
+    const st = stats[moverIsWhite(i) ? "white" : "black"];
+    if (st[m] !== undefined) st[m]++;
+    st.loss += review.cpLoss[i];
+    st.n++;
+  });
+  const h = s.headers || {};
+  const row = (name, st) =>
+    `<tr><td>${esc(name)}</td><td class="mark inaccuracy">${st.inaccuracy}</td><td class="mark mistake">${st.mistake}</td>` +
+    `<td class="mark blunder">${st.blunder}</td><td>${st.n ? Math.round(st.loss / st.n) : "—"}</td></tr>`;
+  $("reviewSummary").innerHTML =
+    `<tr><th></th><th title="Inaccuracies">?!</th><th title="Mistakes">?</th><th title="Blunders">??</th>` +
+    `<th title="Average centipawn loss per move (lower is better)">Avg loss</th></tr>` +
+    row(h.White || "White", stats.white) + row(h.Black || "Black", stats.black);
+}
+
+function renderInsight() {
+  const s = app.study;
+  const review = s.review;
+  const box = $("insight");
+  const i = s.ply - 1;                      // the move that led to this position
+  if (s.variation || i < 0 || !review.results[i + 1] || review.marks[i] === undefined) {
+    box.hidden = true;
+    return;
+  }
+  const before = review.results[i];
+  const after = review.results[i + 1];
+  const mark = review.marks[i];
+  const played = moveLabel(i, s.mainSan[i], s.startFen);
+  const best = before.san ? moveLabel(i, before.san, s.startFen) : null;
+  const evals = `${compactEval(before.eval)} → ${compactEval(after.eval)}`;
+  let html, cls;
+  if (MARK_NAME[mark]) {
+    cls = mark;
+    html = `<b>${esc(played)}${MARK_SYMBOL[mark]}</b> is ${MARK_NAME[mark]} (${esc(evals)}).` +
+      (best ? ` Best was <b>${esc(best)}</b> (${esc(compactEval(before.eval))}).` : "");
+    if (before.pv_uci && before.pv_uci.length) html += `<br><button id="showBetter">Show the better line</button>`;
+  } else if (mark === "best") {
+    cls = "good";
+    html = `<b>${esc(played)}</b> is the engine's top choice (${esc(compactEval(after.eval))}).`;
+  } else if (mark === "book") {
+    cls = "good";
+    html = `<b>${esc(played)}</b> is opening theory.`;
+  } else {
+    cls = "good";
+    html = `<b>${esc(played)}</b> is a good move (${esc(evals)}).` +
+      (best ? ` The engine slightly preferred <b>${esc(best)}</b>.` : "");
+  }
+  box.className = "insight " + cls;
+  box.innerHTML = html;
+  box.hidden = false;
+  const btn = $("showBetter");
+  if (btn) {
+    btn.onclick = () => {
+      s.variation = { base: i, moves: before.pv_uci.slice(), sans: before.pv.slice(), idx: 1 };
+      showStudyPosition();
+    };
+  }
+}
+
+// ----------------------------------------------------------- user moves
 
 function tryMove(from, to) {
   const candidates = app.pos.legal.filter((u) => u.startsWith(from + to));
@@ -327,10 +835,14 @@ function tryMove(from, to) {
 }
 
 function playUserMove(uci) {
+  app.selected = null;
+  if (app.mode === "study") {
+    studyMove(uci);
+    return;
+  }
   app.token++;
   app.moves.push(uci);
-  app.selected = null;
-  afterPositionChange();
+  afterPlayMove();
 }
 
 function showPromotion(candidates, from) {
@@ -353,7 +865,7 @@ function canMovePiece(sq) {
   if (app.thinking || !app.pos || app.pos.status.over) return false;
   const p = parseFen(app.pos.fen)[sq];
   if (!p || colorOf(p) !== turnOf()) return false;
-  return app.analysis || turnOf() === app.player;
+  return app.mode === "study" || turnOf() === app.player;
 }
 
 // ------------------------------------------------------- mouse and touch
@@ -368,7 +880,7 @@ function squareFromPoint(x, y) {
 
 $("board").addEventListener("pointerdown", (e) => {
   const sqEl = e.target.closest(".sq");
-  if (!sqEl) return;
+  if (!sqEl || !app.pos) return;
   const sq = sqEl.dataset.sq;
   if (app.selected && app.selected !== sq && tryMove(app.selected, sq)) return;
   if (!canMovePiece(sq)) {
@@ -405,24 +917,50 @@ window.addEventListener("pointerup", (e) => {
   pieceEl.classList.remove("dragging");
   if (!moved) return;            // a plain click keeps the piece selected
   const to = squareFromPoint(e.clientX, e.clientY);
-  if (to && to !== from && tryMove(from, to)) return;
+  if (to && to !== from) tryMove(from, to);
 });
 
-// --------------------------------------------------------------- controls
+// ------------------------------------------------------------------ tabs
 
-function newGame(fen = START_FEN) {
+function setMode(mode) {
+  if (mode === app.mode) return;
   app.token++;
   app.thinking = false;
-  app.startFen = fen;
-  app.moves = [];
+  clearTimeout(app.analyzeTimer);
+  app.selected = null;
+  if (app.mode === "play") {
+    app.playView = { startFen: app.startFen, moves: app.moves.slice(), flipped: app.flipped,
+                     lastEval: app.lastEval, lastInfo: app.lastInfo };
+  } else {
+    app.studyFlipped = app.flipped;
+  }
+  app.mode = mode;
+  $("tabPlay").classList.toggle("active", mode === "play");
+  $("tabStudy").classList.toggle("active", mode === "study");
+  $("playPanel").hidden = mode !== "play";
+  $("studyPanel").hidden = mode !== "study";
   app.arrows = [];
-  app.lastEval = null;
-  const choice = $("color").value;
-  app.player = choice === "random" ? (Math.random() < 0.5 ? "white" : "black") : choice;
-  app.flipped = app.player === "black";
-  renderInfo(null);
-  afterPositionChange();
+  if (mode === "study") {
+    if (!app.study) app.study = newStudy();
+    app.flipped = app.studyFlipped;
+    renderInfo(null);
+    showStudyPosition();
+  } else {
+    const pv = app.playView;
+    app.startFen = pv.startFen;
+    app.moves = pv.moves;
+    app.flipped = pv.flipped;
+    app.lastEval = pv.lastEval;
+    renderInfo(pv.lastInfo);
+    renderVariation();
+    refresh().then((ok) => { if (ok && engineToMove()) engineMove(); });
+  }
 }
+
+$("tabPlay").onclick = () => setMode("play");
+$("tabStudy").onclick = () => setMode("study");
+
+// ------------------------------------------------------- play controls
 
 $("newGame").onclick = () => newGame();
 
@@ -439,18 +977,12 @@ $("undo").onclick = () => {
   app.thinking = false;
   if (!app.moves.length) return;
   app.moves.pop();
-  if (!app.analysis) {
-    // Go back to the last position where it was the player's move.
-    const startTurn = app.startFen.split(" ")[1] === "w" ? "white" : "black";
-    const turnAfter = (n) => (n % 2 === 0 ? startTurn : startTurn === "white" ? "black" : "white");
-    while (app.moves.length && turnAfter(app.moves.length) !== app.player) app.moves.pop();
-  }
+  // Go back to the last position where it was the player's move.
+  const startTurn = blackStarts(app.startFen) ? "black" : "white";
+  const turnAfter = (n) => (n % 2 === 0 ? startTurn : startTurn === "white" ? "black" : "white");
+  while (app.moves.length && turnAfter(app.moves.length) !== app.player) app.moves.pop();
   app.arrows = [];
-  refresh().then((ok) => {
-    if (!ok) return;
-    if (app.analysis) analyzeNow();
-    else if (engineToMove()) engineMove();
-  });
+  refresh().then((ok) => { if (ok && engineToMove()) engineMove(); });
 };
 
 $("hint").onclick = async () => {
@@ -463,15 +995,102 @@ $("hint").onclick = async () => {
   }
 };
 
-$("analysisMode").onchange = (e) => {
-  app.analysis = e.target.checked;
-  app.token++;
-  app.thinking = false;
-  app.arrows = [];
-  render();
-  if (app.analysis) analyzeNow();
-  else if (engineToMove()) engineMove();
+$("studyThis").onclick = () => {
+  if (!app.moves.length) return;
+  const gambit = `Gambit (level ${app.level})`;
+  const result = app.pos.status.result || "*";
+  stopReview();
+  app.study = newStudy({
+    headers: {
+      White: app.player === "white" ? "You" : gambit,
+      Black: app.player === "black" ? "You" : gambit,
+      Event: "Game vs Gambit",
+      Result: result,
+    },
+    fen: app.startFen,
+    moves: app.moves.slice(),
+    san: app.pos.san.slice(),
+    ply: app.moves.length,
+    error: null,
+  });
+  app.games = [];
+  renderPicker();
+  app.studyFlipped = app.flipped;
+  setMode("study");
 };
+
+// ------------------------------------------------------ study controls
+
+$("navFirst").onclick = () => goTo(0);
+$("navPrev").onclick = navPrev;
+$("navNext").onclick = navNext;
+$("navLast").onclick = () => goTo(app.study.mainline.length);
+$("studyFlip").onclick = () => { app.flipped = !app.flipped; render(); };
+$("backToGame").onclick = () => {
+  const s = app.study;
+  if (!s.variation) return;
+  s.ply = s.variation.base;
+  s.variation = null;
+  showStudyPosition();
+};
+$("engineOn").onchange = () => scheduleAnalysis();
+$("reviewBtn").onclick = runReview;
+$("gamePicker").onchange = (e) => openGame(Number(e.target.value));
+$("loadPgn").onclick = () => loadPgnText($("pgnInput").value);
+
+$("pgnFile").onchange = (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  if (file.size > MAX_PGN_FILE) {
+    $("pgnError").textContent = "That file is over 4 MB. Split it into smaller files.";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = String(reader.result);
+    if (text.length < 200_000) $("pgnInput").value = text;
+    loadPgnText(text);
+  };
+  reader.readAsText(file);
+};
+
+$("moves").addEventListener("click", (e) => {
+  const mv = e.target.closest("[data-ply]");
+  if (mv && app.mode === "study") goTo(Number(mv.dataset.ply));
+});
+
+$("variationLine").addEventListener("click", (e) => {
+  const vm = e.target.closest("[data-vidx]");
+  if (!vm || !app.study.variation) return;
+  app.study.variation.idx = Number(vm.dataset.vidx);
+  showStudyPosition();
+});
+
+$("graph").addEventListener("click", (e) => {
+  const s = app.study;
+  if (!s || !s.mainline.length) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  goTo(Math.round(((e.clientX - rect.left) / rect.width) * s.mainline.length));
+});
+
+document.addEventListener("keydown", (e) => {
+  if (app.mode !== "study" || e.target.closest("input, textarea, select")) return;
+  const keys = {
+    ArrowLeft: navPrev,
+    ArrowRight: navNext,
+    ArrowUp: () => goTo(0),
+    Home: () => goTo(0),
+    ArrowDown: () => goTo(app.study.mainline.length),
+    End: () => goTo(app.study.mainline.length),
+  };
+  if (keys[e.key]) {
+    e.preventDefault();
+    keys[e.key]();
+  }
+});
+
+// ----------------------------------------------------------- shared
 
 $("showEval").onchange = (e) => {
   app.showEval = e.target.checked;
@@ -489,9 +1108,17 @@ $("loadFen").onclick = async () => {
   if (!fen) return;
   try {
     await api("/api/state", { fen, moves: [] });
-    newGame(fen);
   } catch (err) {
     $("fenError").textContent = err.message;
+    return;
+  }
+  if (app.mode === "study") {
+    stopReview();
+    app.study = newStudy();
+    app.study.startFen = fen;
+    showStudyPosition();
+  } else {
+    newGame(fen);
   }
 };
 

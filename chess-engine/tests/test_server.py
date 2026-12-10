@@ -82,3 +82,51 @@ def test_analyze(base_url):
                      {"fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "time": 0.5})
     assert status == 200
     assert d["analysis"]["move"] == "d1d8"
+
+
+SAMPLE_PGN = """[Event "Club Championship"]
+[Round "3"]
+[White "Alice"]
+[Black "Bob"]
+[Result "1-0"]
+
+1. e4 {a comment} e5 2. Nf3 (2. f4 exf4) Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1
+
+[Event "Endgame study"]
+[FEN "8/8/8/4k3/8/8/8/4K2Q w - - 0 1"]
+[SetUp "1"]
+[Result "*"]
+
+1. Qh5+ Kd6 *
+
+[Event "Broken"]
+[Result "*"]
+
+1. e4 e5 2. Ke3 Nf6 *
+"""
+
+
+def test_pgn_import(base_url):
+    status, d = post(base_url, "/api/pgn", {"pgn": SAMPLE_PGN})
+    assert status == 200
+    games = d["games"]
+    assert len(games) == 3
+    first = games[0]
+    assert first["headers"]["White"] == "Alice" and first["headers"]["Round"] == "3"
+    assert first["san"][:3] == ["e4", "e5", "Nf3"]      # variations and comments ignored
+    assert first["san"][-1] == "Nf3#"
+    assert games[1]["fen"].startswith("8/8/8/4k3")
+    assert games[1]["moves"] == ["h1h5", "e5d6"]
+    assert games[2]["moves"] == ["e2e4", "e7e5"]         # stops at the illegal move
+    assert "Ke3" in games[2]["error"]
+
+
+def test_pgn_import_rejects_garbage(base_url):
+    assert post(base_url, "/api/pgn", {"pgn": ""})[0] == 400
+    assert post(base_url, "/api/pgn", {"pgn": "hello world"})[0] == 400
+
+
+def test_analyze_finished_game_returns_null(base_url):
+    moves = ["f2f3", "e7e5", "g2g4", "d8h4"]
+    status, d = post(base_url, "/api/analyze", {"moves": moves, "time": 0.2})
+    assert status == 200 and d["analysis"] is None

@@ -7,9 +7,12 @@ moves played, so repetition and fifty-move draws are judged on the whole game.
     POST /api/state    {fen?, moves[]}            -> position, legal moves, game status
     POST /api/move     {fen?, moves[], level}     -> engine move + new state
     POST /api/analyze  {fen?, moves[], time?}     -> eval, best move, principal variation
+    POST /api/pgn      {pgn}                      -> the games in a PGN, ready to study
 """
 
+import io
 import json
+import logging
 import mimetypes
 import os
 import threading
@@ -22,9 +25,16 @@ import chess.pgn
 
 from engine import MAX_LEVEL, SKILLS, Engine
 
+# python-chess logs every PGN error; we report them to the user instead.
+logging.getLogger("chess.pgn").setLevel(logging.CRITICAL)
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_MOVES = 1000
 MAX_BODY = 64 * 1024
+MAX_PGN_BODY = 4 * 1024 * 1024
+MAX_PGN_GAMES = 500
+PGN_HEADERS = ("Event", "Site", "Date", "Round", "White", "Black", "Result",
+               "WhiteElo", "BlackElo", "ECO", "Opening", "TimeControl")
 MAX_ANALYSIS_TIME = 5.0
 WORKERS = int(os.environ.get("ENGINE_WORKERS", "2"))
 
@@ -98,6 +108,49 @@ def state_of(board, start_fen):
     }
 
 
+def parse_pgn(text):
+    """Every game in a PGN text: headers, start FEN and mainline moves (UCI and SAN)."""
+    games = []
+    first_error = None
+    stream = io.StringIO(text)
+    while len(games) < MAX_PGN_GAMES:
+        try:
+            game = chess.pgn.read_game(stream)
+        except (ValueError, KeyError) as exc:
+            raise BadRequest(f"could not read PGN: {exc}") from None
+        if game is None:
+            break
+        headers = {k: game.headers.get(k) for k in PGN_HEADERS if game.headers.get(k) not in (None, "", "?", "????.??.??")}
+        variant = game.headers.get("Variant", "Standard").lower()
+        if variant not in ("standard", "chess", "from position"):
+            games.append({"headers": headers, "error": f"unsupported variant: {game.headers.get('Variant')}",
+                          "fen": chess.STARTING_FEN, "moves": [], "san": []})
+            continue
+        try:
+            board = game.board()
+        except ValueError as exc:
+            games.append({"headers": headers, "error": f"bad FEN header: {exc}",
+                          "fen": chess.STARTING_FEN, "moves": [], "san": []})
+            continue
+        start_fen = board.fen()
+        moves, sans = [], []
+        for move in game.mainline_moves():
+            if not board.is_legal(move):
+                break
+            sans.append(board.san(move))
+            moves.append(move.uci())
+            board.push(move)
+        error = "; ".join(str(e).split(" while parsing")[0] for e in game.errors[:3]) or None
+        if not moves and not any(k != "Result" for k in headers):
+            first_error = first_error or error
+            continue                      # not a game: stray text, or a bare error
+        games.append({"headers": headers, "fen": start_fen, "moves": moves, "san": sans, "error": error})
+    if not games:
+        detail = f" ({first_error})" if first_error else ""
+        raise BadRequest(f"no games found in that PGN{detail}")
+    return games
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Gambit/1.0"
 
@@ -135,11 +188,17 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
+            limit = MAX_PGN_BODY if path == "/api/pgn" else MAX_BODY
+            if length > limit:
                 raise BadRequest("request too large")
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
                 raise BadRequest("JSON object expected")
+            if path == "/api/pgn":
+                text = payload.get("pgn")
+                if not isinstance(text, str) or not text.strip():
+                    raise BadRequest("paste a PGN first")
+                return self._send(200, {"games": parse_pgn(text)})
             start_fen = payload.get("fen") or chess.STARTING_FEN
             board = build_board(payload)
 

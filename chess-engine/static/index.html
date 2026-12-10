@@ -34,12 +34,18 @@
     </section>
 
     <aside class="panel">
+      <div class="tabs" role="tablist">
+        <button id="tabPlay" class="tab active" role="tab">Play</button>
+        <button id="tabStudy" class="tab" role="tab">Analysis board</button>
+      </div>
+
       <div class="card status-card">
         <div class="status" id="status">Your move</div>
         <div class="opening" id="opening"></div>
       </div>
 
-      <div class="card">
+      <!-- Play -->
+      <div class="card" id="playPanel">
         <div class="row">
           <label for="level">Engine level <strong id="levelValue">5</strong>
             <span class="muted" id="levelElo"></span></label>
@@ -59,15 +65,64 @@
           <button id="hint">Hint</button>
           <button id="undo">Take back</button>
           <button id="flip">Flip board</button>
+          <button id="studyThis" title="Open this game on the analysis board">Study this game</button>
         </div>
-        <div class="row gap wrap">
-          <label class="toggle"><input type="checkbox" id="analysisMode"> Analysis mode</label>
-          <label class="toggle"><input type="checkbox" id="showEval" checked> Show evaluation</label>
+      </div>
+
+      <!-- Study -->
+      <div id="studyPanel" class="stack" hidden>
+        <div class="card">
+          <div class="card-title">Game</div>
+          <div class="game-header" id="gameHeader"></div>
+          <select id="gamePicker" class="wide" hidden></select>
+          <details id="loadBox">
+            <summary>Load a game (PGN)</summary>
+            <textarea id="pgnInput" rows="5" spellcheck="false"
+              placeholder="Paste a PGN here: one game, or a whole tournament file"></textarea>
+            <div class="row gap">
+              <label class="file-btn">Upload .pgn file<input type="file" id="pgnFile" accept=".pgn,.txt,application/x-chess-pgn" hidden></label>
+              <button id="loadPgn" class="primary">Load</button>
+            </div>
+            <div class="error" id="pgnError"></div>
+          </details>
+          <div class="row gap nav">
+            <button id="navFirst" title="Start (Home / ↑)">⏮</button>
+            <button id="navPrev" title="Back (←)">◀</button>
+            <button id="navNext" title="Forward (→)">▶</button>
+            <button id="navLast" title="End (End / ↓)">⏭</button>
+            <button id="studyFlip" title="Flip board">⇅</button>
+          </div>
+          <div class="row gap wrap">
+            <label class="toggle"><input type="checkbox" id="engineOn" checked> Engine analysis</label>
+          </div>
+          <div class="variation-bar" id="variationBar" hidden>
+            <span>Exploring your own line</span>
+            <button id="backToGame">Back to game</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Game review</div>
+          <div class="row gap">
+            <select id="reviewTime" title="Thinking time per position">
+              <option value="0.4">Quick (0.4s / move)</option>
+              <option value="1">Normal (1s / move)</option>
+              <option value="2">Deep (2s / move)</option>
+            </select>
+            <button id="reviewBtn" class="primary">Review game</button>
+          </div>
+          <div class="progress" id="reviewProgress" hidden><div class="progress-fill" id="reviewFill"></div><span id="reviewText"></span></div>
+          <div id="graphBox" hidden><svg class="graph" id="graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-label="Evaluation graph: click to jump to a move"></svg></div>
+          <table class="summary" id="reviewSummary" hidden></table>
+          <div class="insight" id="insight" hidden></div>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title">Engine</div>
+        <div class="row card-title-row">
+          <div class="card-title">Engine</div>
+          <label class="toggle small"><input type="checkbox" id="showEval" checked> Show evaluation</label>
+        </div>
         <div class="info-grid">
           <span>Source</span><span id="infoSource">—</span>
           <span>Eval</span><span id="infoEval">—</span>
@@ -81,6 +136,7 @@
       <div class="card">
         <div class="card-title">Moves</div>
         <ol class="moves" id="moves"></ol>
+        <div class="variation" id="variationLine" hidden></div>
       </div>
 
       <details class="card">

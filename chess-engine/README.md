@@ -15,6 +15,17 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
 - **Analysis and hints.** An eval bar, a hint button that draws the best move as an arrow,
   the engine's principal variation (its expected line of play), depth, node count and speed.
   **Analysis mode** lets you move both sides and analyzes every position.
+- **Analysis board for studying games.** Paste a PGN or upload a `.pgn` file; tournament files
+  with many games get a game picker. Step through with the buttons, the arrow keys or by
+  clicking moves, with the engine's eval and best-move arrow at every position. Play your own
+  moves from any position to explore a side line, then jump back to the game. **Study this
+  game** opens a game you just played against Gambit on the board.
+- **Game review.** The engine checks every move and marks inaccuracies (?!), mistakes (?) and
+  blunders (??) by how much they cut the mover's winning chances (Lichess's formula and
+  thresholds). You also get an evaluation graph (click it to jump), each player's average
+  centipawn loss, and for each bad move the better one, with a button to play out the better
+  line. Quick reviews (0.4 s per move) can miss deeper traps, so use Normal or Deep for
+  serious study.
 - **Opening book.** About 65 named main lines (Ruy Lopez, Sicilian Najdorf, Queen's Gambit
   Declined, King's Indian and more). The engine picks among book moves weighted by
   popularity, and the UI shows the opening's name.
@@ -73,6 +84,9 @@ moves so far in UCI notation (for example `e2e4`).
 - `POST /api/move` `{fen?, moves, level}` returns the engine's move (with source
   `book`/`tablebase`/`search`, eval, line, depth and nodes) and the new state.
 - `POST /api/analyze` `{fen?, moves, time}` returns a full-strength analysis (time up to 5 s).
+- `POST /api/pgn` `{pgn}` returns every game in a PGN (up to 500 games, 4 MB): headers, start
+  FEN and main-line moves. Side lines and comments are skipped, and a game stops at its first
+  illegal move with an `error` explaining why.
 - `GET /api/health`
 
 Evals are from White's point of view: `{"cp": 35}`, `{"mate": 3}` (White mates in 3), or

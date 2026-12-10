@@ -1,0 +1,84 @@
+import json
+import os
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+os.environ["TB_ONLINE"] = "0"     # keep tests off the network
+
+import server  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    srv = server.make_server("127.0.0.1", 0)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def post(base, path, body):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def get(base, path):
+    try:
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_health_and_index(base_url):
+    assert get(base_url, "/api/health") == (200, b'{"ok": true}')
+    status, body = get(base_url, "/")
+    assert status == 200 and b"Gambit" in body
+
+
+def test_static_path_traversal_is_blocked(base_url):
+    assert get(base_url, "/../server.py")[0] == 404
+    assert get(base_url, "/%2e%2e/server.py")[0] == 404
+
+
+def test_state(base_url):
+    status, s = post(base_url, "/api/state", {"moves": ["e2e4", "e7e5", "g1f3"]})
+    assert status == 200
+    assert s["turn"] == "black"
+    assert s["san"] == ["e4", "e5", "Nf3"]
+    assert s["opening"] == "King's Knight Opening"
+    assert "b8c6" in s["legal"]
+
+
+def test_checkmate_status(base_url):
+    _, s = post(base_url, "/api/state", {"moves": ["f2f3", "e7e5", "g2g4", "d8h4"]})
+    assert s["status"] == {"over": True, "result": "0-1", "reason": "checkmate"}
+    assert s["check"] == "e1"
+
+
+def test_illegal_input_is_rejected(base_url):
+    assert post(base_url, "/api/state", {"moves": ["e2e5"]})[0] == 400
+    assert post(base_url, "/api/state", {"fen": "not a fen"})[0] == 400
+    assert post(base_url, "/api/move", {"moves": [], "level": "hard"})[0] == 400
+
+
+def test_engine_move(base_url):
+    status, d = post(base_url, "/api/move", {"moves": ["e2e4"], "level": 2})
+    assert status == 200
+    assert d["engine"]["move"] in post(base_url, "/api/state", {"moves": ["e2e4"]})[1]["legal"]
+    assert len(d["state"]["san"]) == 2
+
+
+def test_analyze(base_url):
+    status, d = post(base_url, "/api/analyze",
+                     {"fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "time": 0.5})
+    assert status == 200
+    assert d["analysis"]["move"] == "d1d8"

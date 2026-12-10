@@ -17,6 +17,9 @@ with its own client/server, README, and Dockerfile.
   algorithm breaking RSA, a from-scratch ML-KEM verified against liboqs and Go, production
   library examples (Go, OpenSSL 3.5, liboqs, pqcrypto), a migration plan, and a scanner that
   audits codebases for quantum-vulnerable crypto.
+- **[Gambit](chess-engine/README.md)** (`chess-engine/`): a classical alpha-beta chess engine
+  in Python that you play in the browser. It has 10 difficulty levels, an opening book,
+  endgame tablebases, an eval bar, hints and an analysis mode.
 
 ---
 

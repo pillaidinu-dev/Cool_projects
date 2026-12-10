@@ -1,0 +1,100 @@
+# Gambit: a chess engine you can play in the browser
+
+Gambit is a classical chess engine written in Python, with a web board to play against it.
+The move rules come from [`python-chess`](https://python-chess.readthedocs.io/). The search,
+evaluation, opening book, skill levels and tablebase logic are Gambit's own code.
+
+## Features
+
+- **Play in the browser.** Move by click or drag, with legal-move dots, last-move and check
+  highlights, a promotion picker, take back, board flip, and play as White, Black or random.
+- **10 difficulty levels.** Level 1 is roughly 600 Elo and level 10 roughly 2000 Elo. These
+  numbers are rough guides, not measured ratings. Weaker levels score every move and pick one
+  at random, weighted by how good it is, so they make human-sized mistakes instead of
+  random blunders.
+- **Analysis and hints.** An eval bar, a hint button that draws the best move as an arrow,
+  the engine's principal variation (its expected line of play), depth, node count and speed.
+  **Analysis mode** lets you move both sides and analyzes every position.
+- **Opening book.** About 65 named main lines (Ruy Lopez, Sicilian Najdorf, Queen's Gambit
+  Declined, King's Indian and more). The engine picks among book moves weighted by
+  popularity, and the UI shows the opening's name.
+- **Endgame tablebases.** With 7 or fewer pieces, levels 6–10 play perfectly using local
+  Syzygy files if you have them, or else the free Lichess tablebase API.
+
+## How the engine thinks
+
+| Part | What it does |
+| --- | --- |
+| Search | Negamax principal-variation search with iterative deepening and aspiration windows |
+| Memory | Transposition table with mate-distance-corrected scores |
+| Tactics | Quiescence search (captures and queen promotions) with delta pruning and a cheap bad-capture filter |
+| Pruning | Null-move pruning, late move reductions, reverse futility and futility pruning, mate-distance pruning |
+| Move ordering | Transposition-table move, then captures by MVV-LVA (most valuable victim, least valuable attacker), killer moves, then history heuristic |
+| Extensions | Check extension |
+| Draws | Repetition (counting the game's real history), 50-move rule, insufficient material |
+| Evaluation | Tapered middlegame/endgame [PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) piece-square tables, plus mobility, passed/doubled/isolated pawns (cached), rooks on open files, king pawn shelter, bishop pair, a "mop-up" term that drives a lone king to the edge, and scaling for drawish material |
+
+It searches about 30–70k positions per second. That reaches depth 7–9 in a few seconds:
+enough to play solid club-level chess and to find short mates. It mates with K+Q or K+R on
+its own, even without tablebases.
+
+## Running locally
+
+```bash
+cd chess-engine
+pip install -r requirements.txt
+python server.py            # http://localhost:8000
+```
+
+Tests:
+
+```bash
+pip install pytest
+python -m pytest tests -q
+```
+
+### Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `8000` | HTTP port |
+| `ENGINE_WORKERS` | `2` | Searches that can run at once (each uses one CPU core) |
+| `SYZYGY_PATH` | — | Folder of Syzygy `.rtbw`/`.rtbz` files. The engine also probes these inside its search. |
+| `TB_ONLINE` | `1` | Set to `0` to stop using the Lichess tablebase API |
+
+## API
+
+The server keeps no game state. Each request carries the starting FEN (optional) and the
+moves so far in UCI notation (for example `e2e4`).
+
+- `POST /api/state` `{fen?, moves}` returns the position, legal moves, SAN move list, check
+  square, game status, opening name and PGN.
+- `POST /api/move` `{fen?, moves, level}` returns the engine's move (with source
+  `book`/`tablebase`/`search`, eval, line, depth and nodes) and the new state.
+- `POST /api/analyze` `{fen?, moves, time}` returns a full-strength analysis (time up to 5 s).
+- `GET /api/health`
+
+Evals are from White's point of view: `{"cp": 35}`, `{"mate": 3}` (White mates in 3), or
+`{"tb": 2}` (tablebase win for White).
+
+## Layout
+
+```
+engine/
+  evaluate.py   static evaluation
+  search.py     alpha-beta search
+  book.py       opening book
+  tablebase.py  Syzygy + Lichess tablebase probing
+  engine.py     book -> tablebase -> search, and skill levels
+server.py       HTTP server (standard library only)
+static/         web board (plain HTML/CSS/JS, no build step)
+tests/
+```
+
+## Ideas for more strength
+
+- A faster core: bitboard move generation in Rust or C via a Python extension. Python is the
+  main limit on depth.
+- Texel tuning: fit the evaluation weights to a large set of game results.
+- A small NNUE-style neural network evaluation.
+- Static exchange evaluation (SEE) to judge captures properly, and singular extensions.

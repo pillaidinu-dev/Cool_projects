@@ -59,6 +59,7 @@ python -m pytest tests -q
 | --- | --- | --- |
 | `PORT` | `8000` | HTTP port |
 | `ENGINE_WORKERS` | `2` | Searches that can run at once (each uses one CPU core) |
+| `TT_SIZE` | `250000` | Transposition table entries per worker (roughly 50–100 MB each). The default fits Render's free tier (512 MB). |
 | `SYZYGY_PATH` | — | Folder of Syzygy `.rtbw`/`.rtbz` files. The engine also probes these inside its search. |
 | `TB_ONLINE` | `1` | Set to `0` to stop using the Lichess tablebase API |
 

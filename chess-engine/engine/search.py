@@ -7,6 +7,7 @@ ordering, mate-distance pruning, repetition and fifty-move detection, and option
 endgame tablebase probes at interior nodes.
 """
 
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -73,9 +74,10 @@ def _has_non_pawn_material(board, color):
 
 
 class Searcher:
-    def __init__(self, tablebase=None, tt_size=1_500_000):
+    def __init__(self, tablebase=None, tt_size=None):
         self.tt = {}
-        self.tt_size = tt_size
+        # ~200-400 bytes per entry; the default keeps two workers well inside 512 MB.
+        self.tt_size = tt_size or int(os.environ.get("TT_SIZE", "250000"))
         self.tablebase = tablebase if tablebase is not None and tablebase.has_local else None
         self.history = [[0] * 4096 for _ in range(2)]
         self.killers = [[None, None] for _ in range(MAX_PLY + 2)]

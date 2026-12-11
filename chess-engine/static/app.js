@@ -7,11 +7,13 @@ const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 const TEXT_STYLE = "︎"; // ask for the text (not emoji) presentation
 const ELO = { 1: 600, 2: 800, 3: 1000, 4: 1200, 5: 1350, 6: 1500, 7: 1650, 8: 1800, 9: 1900, 10: 2000 };
-const SOURCE_LABEL = { book: "Opening book", tablebase: "Tablebase", search: "Search", final: "Game over" };
+const SOURCE_LABEL = { stockfish: "Stockfish", book: "Opening book", tablebase: "Tablebase", search: "Search", final: "Game over" };
 const MARK_SYMBOL = { inaccuracy: "?!", mistake: "?", blunder: "??" };
 const MARK_NAME = { inaccuracy: "an inaccuracy", mistake: "a mistake", blunder: "a blunder" };
 const MARK_COLOR = { inaccuracy: "#e6c34a", mistake: "#f0913a", blunder: "#ef5350" };
-const LIVE_ANALYSIS_TIME = 1.0;
+const LIVE_ANALYSIS_TIME = 1.0;     // seconds per position with the server's engine
+const SF_LIVE_TIME = 2.0;           // with Stockfish in the browser (it shows progress as it goes)
+const liveTime = () => (sf.ok ? SF_LIVE_TIME : LIVE_ANALYSIS_TIME);
 const MAX_PGN_FILE = 4 * 1024 * 1024;
 const LIVE_POLL_MS = 15000;
 const LIVE_LINES = 3;                // candidate moves shown with their own win/draw/loss
@@ -84,13 +86,143 @@ function cachePut(key, time, analysis, lines = 1) {
   if (app.cache.size > 3000) app.cache.delete(app.cache.keys().next().value);
 }
 
-async function fetchAnalysis(fen, moves, time, lines = 1) {
+// Analysis comes from Stockfish running in this browser when it can, otherwise from the
+// server's own engine. opts.live: a search that a newer live search may cut short;
+// opts.onInfo: called as Stockfish deepens, with {depth, nodes, nps, eval (White's view)}.
+async function fetchAnalysis(fen, moves, time, lines = 1, opts = {}) {
   const key = lineKey(fen, moves);
   const hit = cacheGet(key, time, lines);
   if (hit) return hit;
+  if (await sfAvailable()) {
+    const raw = await sfAnalyse(fen, moves, time, lines, opts);
+    if (raw === null) return null;                   // replaced by a newer search
+    const data = await api("/api/describe", { fen, moves, raw });
+    if (data.analysis && !raw.partial) cachePut(key, time, data.analysis, lines);
+    return data.analysis;
+  }
   const data = await api("/api/analyze", { fen, moves, time, lines });
   if (data.analysis) cachePut(key, time, data.analysis, lines);
   return data.analysis;
+}
+
+// ------------------------------------------------------ Stockfish (browser)
+// Stockfish 19 lite, single-threaded WebAssembly, in a Web Worker: about 1.8 MB,
+// downloaded once and cached. It speaks UCI over postMessage. Searches run one at a
+// time; a live search is stopped when a newer one comes in, while review searches
+// always run to the end so the review is not cut short.
+
+const SF_PATH = "/stockfish/stockfish-19-lite-single.js";
+const sf = { worker: null, ready: null, ok: null, job: null, chain: Promise.resolve(), liveGen: 0, multipv: 0 };
+
+function sfAvailable() {
+  if (sf.ok !== null) return Promise.resolve(sf.ok);
+  if (!sf.ready) {
+    sf.ready = new Promise((resolve) => {
+      if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") return resolve(false);
+      let w;
+      const fail = () => { try { w && w.terminate(); } catch (_) { /* ignore */ } resolve(false); };
+      const timer = setTimeout(fail, 20000);
+      try {
+        w = new Worker(SF_PATH);
+      } catch (_) {
+        clearTimeout(timer);
+        return resolve(false);
+      }
+      w.onerror = () => { clearTimeout(timer); fail(); };
+      w.onmessage = (e) => {
+        const line = String(e.data);
+        if (line === "uciok") {
+          w.postMessage("setoption name UCI_ShowWDL value true");
+          w.postMessage("setoption name Hash value 32");
+          w.postMessage("isready");
+        } else if (line === "readyok") {
+          clearTimeout(timer);
+          sf.worker = w;
+          w.onmessage = (ev) => sfLine(String(ev.data));
+          resolve(true);
+        }
+      };
+      w.postMessage("uci");
+    });
+  }
+  return sf.ready.then((ok) => {
+    sf.ok = ok;
+    renderEngineName();
+    return ok;
+  });
+}
+
+function sfLine(line) {
+  const job = sf.job;
+  if (!job) return;
+  if (line.startsWith("bestmove")) {
+    sf.job = null;
+    job.finish();
+    return;
+  }
+  if (!line.startsWith("info ") || !line.includes(" pv ")) return;
+  if (/ (lowerbound|upperbound) /.test(line)) return;
+  const num = (name) => {
+    const m = line.match(new RegExp(` ${name} (-?\\d+)`));
+    return m ? Number(m[1]) : null;
+  };
+  const k = num("multipv") || 1;
+  const wdl = line.match(/ wdl (\d+) (\d+) (\d+)/);
+  const entry = {
+    depth: num("depth"),
+    cp: num("cp"),
+    mate: line.includes(" score mate ") ? num("mate") : null,
+    wdl: wdl ? [Number(wdl[1]), Number(wdl[2]), Number(wdl[3])] : null,
+    pv: line.split(" pv ")[1].trim().split(/\s+/),
+  };
+  if (entry.mate !== null) entry.cp = null;
+  job.lines[k - 1] = entry;
+  job.nodes = num("nodes") || job.nodes;
+  job.nps = num("nps") || job.nps;
+  if (k === 1 && job.onInfo) {
+    const sign = job.whiteToMove ? 1 : -1;
+    const ev = entry.mate !== null ? { mate: entry.mate * sign } : { cp: entry.cp * sign };
+    job.onInfo({ depth: entry.depth, nodes: job.nodes, nps: job.nps, eval: ev });
+  }
+}
+
+function sfAnalyse(fen, moves, time, lines, opts = {}) {
+  const gen = opts.live ? ++sf.liveGen : null;
+  // A newer live search stops the live search that is running now.
+  if (opts.live && sf.job && sf.job.live) {
+    sf.job.stopped = true;
+    sf.worker.postMessage("stop");
+  }
+  const run = () => new Promise((resolve) => {
+    if (opts.live && gen !== sf.liveGen) return resolve(null);   // a newer one is queued
+    const whiteToMove = (moves.length % 2 === 0) !== blackStarts(fen);
+    const job = {
+      live: !!opts.live, lines: [], nodes: 0, nps: 0, onInfo: opts.onInfo, whiteToMove,
+      started: performance.now(), stopped: false,
+      finish() {
+        resolve({
+          lines: this.lines.filter(Boolean).slice(0, lines),
+          nodes: this.nodes, nps: this.nps,
+          time: (performance.now() - this.started) / 1000,
+          partial: this.stopped,
+        });
+      },
+    };
+    sf.job = job;
+    if (sf.multipv !== lines) {
+      sf.worker.postMessage(`setoption name MultiPV value ${lines}`);
+      sf.multipv = lines;
+    }
+    sf.worker.postMessage(`position fen ${fen}` + (moves.length ? ` moves ${moves.join(" ")}` : ""));
+    sf.worker.postMessage(`go movetime ${Math.round(time * 1000)}`);
+  });
+  const p = sf.chain.then(run);
+  sf.chain = p.catch(() => {});
+  return p;
+}
+
+function renderEngineName() {
+  $("engineTitle").textContent = sf.ok ? "Stockfish 19" : "Engine";
 }
 
 // --------------------------------------------------------------- helpers
@@ -492,11 +624,20 @@ function showAnalysis(a, kind = "best") {
   renderArrows();
 }
 
-async function analyzeNow(kind = "best", time = LIVE_ANALYSIS_TIME, lines = LIVE_LINES) {
+async function analyzeNow(kind = "best", time = liveTime(), lines = LIVE_LINES) {
   if (!app.pos || app.pos.status.over) return null;
   const token = app.token;
   try {
-    const a = await fetchAnalysis(app.startFen, app.moves.slice(), time, lines);
+    const onInfo = (i) => {
+      if (token !== app.token) return;
+      app.lastEval = i.eval;
+      renderEval(i.eval);
+      $("infoEval").textContent = app.showEval ? formatEval(i.eval) : "hidden";
+      $("infoDepth").textContent = i.depth || "—";
+      $("infoNodes").textContent = i.nodes ? i.nodes.toLocaleString() : "—";
+      $("infoNps").textContent = i.nps ? `${(i.nps / 1000).toFixed(1)}k nodes/s` : "—";
+    };
+    const a = await fetchAnalysis(app.startFen, app.moves.slice(), time, lines, { live: true, onInfo });
     if (token !== app.token || !a) return null;
     showAnalysis(a, kind);
     return a;
@@ -574,6 +715,7 @@ function reviewResultHere() {
 
 function scheduleAnalysis() {
   clearTimeout(app.analyzeTimer);
+  scheduleStats();
   const s = app.study;
   if (!$("engineOn").checked) {
     app.arrows = [];
@@ -591,10 +733,10 @@ function scheduleAnalysis() {
     return;
   }
   if (s.review && s.review.running && known) return;   // the review will refine it
-  if (cacheGet(lineKey(app.startFen, app.moves), LIVE_ANALYSIS_TIME, LIVE_LINES)) return;
+  if (cacheGet(lineKey(app.startFen, app.moves), liveTime(), LIVE_LINES)) return;
   if (!known) renderInfo(null);
   // Wait a moment so that stepping quickly through a game does not queue searches.
-  app.analyzeTimer = setTimeout(() => analyzeNow("best", LIVE_ANALYSIS_TIME), 250);
+  app.analyzeTimer = setTimeout(() => analyzeNow("best", liveTime()), 250);
 }
 
 function studyMove(uci) {
@@ -1365,6 +1507,7 @@ function setMode(mode) {
   $("studyPanel").hidden = mode !== "study";
   $("boardNav").hidden = mode !== "study";
   $("reviewCard").hidden = mode !== "study";
+  $("statsCard").hidden = mode !== "study";
   app.arrows = [];
   if (mode === "study") {
     if (!app.study) app.study = newStudy();
@@ -1928,10 +2071,93 @@ window.addEventListener("paste", (e) => {
 
 apiGet("/api/features").then((f) => {
   features.recognize = !!f.recognize;
+  features.explorer = !!f.explorer;
   if (!f.recognize) $("imageNote").textContent = "Reading screenshots is off on this server.";
 }).catch(() => {});
+
+// ------------------------------------------- game statistics (Lichess explorer)
+// How often each move was played here, and how those games ended: in master games or
+// in rated Lichess games. These are real results, unlike the engine's chances.
+
+const STATS_SHOWN = 8;
+const stats = { db: localStorage.getItem("gambit.statsDb") || "masters", cache: new Map(), timer: null, token: 0 };
+
+function scheduleStats() {
+  clearTimeout(stats.timer);
+  if (app.mode !== "study" || !app.pos) return;
+  const fen = app.pos.fen;
+  const key = stats.db + "|" + fen;
+  const hit = stats.cache.get(key);
+  if (hit) return renderStats(hit);
+  $("statsMoves").classList.add("stale");
+  const token = ++stats.token;
+  stats.timer = setTimeout(async () => {
+    try {
+      const data = await apiGet(`/api/explorer?db=${stats.db}&fen=${encodeURIComponent(fen)}`);
+      stats.cache.set(key, data);
+      if (stats.cache.size > 1000) stats.cache.delete(stats.cache.keys().next().value);
+      if (token === stats.token) renderStats(data);
+    } catch (err) {
+      if (token === stats.token) renderStats({ error: err.message });
+    }
+  }, 300);
+}
+
+function renderStats(data) {
+  $("dbMasters").classList.toggle("active", stats.db === "masters");
+  $("dbLichess").classList.toggle("active", stats.db === "lichess");
+  const list = $("statsMoves");
+  list.classList.remove("stale");
+  if (data.error) {
+    $("statsHead").innerHTML = `<span class="muted">${esc(data.error)}</span>`;
+    list.innerHTML = "";
+    return;
+  }
+  const where = stats.db === "masters" ? "master games" : "rated Lichess games (1800+)";
+  if (!data.games) {
+    $("statsHead").innerHTML = `<span class="muted">No ${where} reached this position.</span>`;
+    list.innerHTML = "";
+    return;
+  }
+  const name = data.opening ? `<div class="stats-opening">${esc(data.opening.eco)} ${esc(data.opening.name)}</div>` : "";
+  $("statsHead").innerHTML = name +
+    `<div class="muted" title="How often each move was played here, and how those games ended">${data.games.toLocaleString()} ${where}</div>`;
+  const click = app.mode === "study" ? "clickable" : "";
+  list.innerHTML = data.moves.slice(0, STATS_SHOWN).map((m) => {
+    const p = m.pct;
+    const label = moveLabel(app.moves.length, m.san, app.startFen);
+    const tip = `${m.games.toLocaleString()} games · White won ${p.w}% · drawn ${p.d}% · Black won ${p.b}%` +
+      (m.rating ? ` · average rating ${m.rating}` : "");
+    return `<li class="${click}" data-uci="${esc(m.uci)}" title="${esc(tip)}">` +
+      `<span class="st-san">${esc(label)}</span>` +
+      `<span class="st-games">${fmtGames(m.games)}<small>${m.share}%</small></span>` +
+      `<div>${wdlBar({ w: p.w, d: p.d, l: p.b }, true)}</div></li>`;
+  }).join("");
+}
+
+function fmtGames(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+  if (n >= 1e4) return Math.round(n / 1e3) + "k";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return String(n);
+}
+
+function setStatsDb(db) {
+  if (db === stats.db) return;
+  stats.db = db;
+  localStorage.setItem("gambit.statsDb", db);
+  scheduleStats();
+}
+$("dbMasters").onclick = () => setStatsDb("masters");
+$("dbLichess").onclick = () => setStatsDb("lichess");
+$("statsMoves").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-uci]");
+  if (li && app.mode === "study" && app.pos && app.pos.legal.includes(li.dataset.uci)) studyMove(li.dataset.uci);
+});
 
 // ---------------------------------------------------------------- start
 
 renderLibrary();
 newGame();
+// Start loading Stockfish in the background so it is ready when you open the analysis board.
+setTimeout(() => sfAvailable(), 1500);

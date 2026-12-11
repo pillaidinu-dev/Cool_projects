@@ -12,6 +12,8 @@ moves played, so repetition and fifty-move draws are judged on the whole game.
     GET  /api/lichess/tour?id=                    -> a broadcast's rounds
     GET  /api/lichess/round?id=                   -> a round's games (cached ~8 s)
     GET  /api/lichess/resolve?url=                -> a lichess.org/broadcast link's ids
+    POST /api/describe {fen?, moves[], raw}       -> Stockfish (browser) lines as SAN, eval, chances
+    GET  /api/explorer?fen=&db=masters|lichess    -> real game statistics from the Lichess explorer
     GET  /api/features                            -> which optional features are switched on
     POST /api/recognize {data, media_type}        -> board positions read from an image or PDF
 """
@@ -29,6 +31,7 @@ import chess
 import chess.pgn
 
 from engine import MAX_LEVEL, SKILLS, Engine
+from explorer import Explorer, ExplorerError
 from lichess import LichessClient, LichessError, NotFound
 from pgnparse import PgnError, parse_pgn
 from recognize import Recognizer, RecognizeError
@@ -44,6 +47,7 @@ WORKERS = int(os.environ.get("ENGINE_WORKERS", "2"))
 ENGINE = Engine(workers=WORKERS)
 LICHESS = LichessClient()
 RECOGNIZER = Recognizer()
+EXPLORER = Explorer()
 # Searches are CPU-bound; beyond the worker count, requests wait their turn.
 SEARCH_SLOTS = threading.BoundedSemaphore(WORKERS)
 
@@ -120,12 +124,12 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("GAMBIT_LOG"):
             super().log_message(fmt, *args)
 
-    def _send(self, status, body, content_type="application/json"):
+    def _send(self, status, body, content_type="application/json", cache=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store" if content_type == "application/json" else "public, max-age=300")
+        self.send_header("Cache-Control", cache or ("no-store" if content_type == "application/json" else "public, max-age=300"))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
@@ -137,7 +141,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             return self._send(200, {"ok": True})
         if path == "/api/features":
-            return self._send(200, {"recognize": RECOGNIZER.enabled})
+            return self._send(200, {"recognize": RECOGNIZER.enabled, "explorer": EXPLORER.enabled})
+        if path == "/api/explorer":
+            qs = urllib.parse.parse_qs(query)
+            try:
+                return self._send(200, EXPLORER.lookup((qs.get("fen") or [""])[0], (qs.get("db") or ["masters"])[0]))
+            except ExplorerError as exc:
+                return self._send(exc.status, {"error": str(exc)})
         if path == "/api/levels":
             return self._send(200, {"levels": [{"level": s.level, "elo": s.elo} for s in SKILLS.values()]})
         if path == "/":
@@ -148,7 +158,9 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype == "application/javascript":
             ctype += "; charset=utf-8"
-        return self._send(200, target.read_bytes(), ctype)
+        # Stockfish's files have the version in their names, so browsers may keep them a week.
+        cache = "public, max-age=604800" if path.startswith("/stockfish/") else None
+        return self._send(200, target.read_bytes(), ctype, cache)
 
     def _lichess(self, path, qs):
         arg = lambda name: (qs.get(name) or [""])[0]
@@ -205,6 +217,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"engine": None, "state": state_of(board, start_fen)})
                 board.push_uci(result["move"])
                 return self._send(200, {"engine": result, "state": state_of(board, start_fen)})
+
+            if path == "/api/describe":
+                raw = payload.get("raw")
+                if not isinstance(raw, dict) or not isinstance(raw.get("lines"), list) or len(raw["lines"]) > 10:
+                    raise BadRequest("raw must hold the engine's lines")
+                return self._send(200, {"analysis": ENGINE.describe(board, raw)})
 
             if path == "/api/analyze":
                 try:

@@ -15,7 +15,7 @@
     <aside class="panel analysis-col" id="analysisCol">
       <div class="card">
         <div class="row card-title-row">
-          <div class="card-title">Engine</div>
+          <div class="card-title" id="engineTitle">Engine</div>
           <label class="toggle small"><input type="checkbox" id="showEval" checked> Show evaluation</label>
         </div>
         <div class="info-grid">
@@ -28,6 +28,18 @@
         <div class="wdl" id="infoWdl" hidden></div>
         <ol class="top-moves" id="topMoves" hidden></ol>
         <div class="pv" id="infoPv"></div>
+      </div>
+
+      <div class="card" id="statsCard" hidden>
+        <div class="row card-title-row">
+          <div class="card-title">Games played</div>
+          <div class="seg" role="tablist" aria-label="Game database">
+            <button id="dbMasters" class="active" title="Over-the-board games between masters">Masters</button>
+            <button id="dbLichess" title="Rated Lichess games, players rated 1800+, blitz and slower">Lichess</button>
+          </div>
+        </div>
+        <div class="stats-head" id="statsHead"></div>
+        <ol class="stats" id="statsMoves"></ol>
       </div>
 
       <div class="card" id="reviewCard" hidden>

@@ -18,6 +18,17 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
 - **Your files.** Drag PGN files onto the page, or browse your device and pick several at once.
   Each file you upload or paste is kept in a "My files" library in your browser, so you can come
   back to it later or delete it. Nothing is stored on the server.
+- **Stockfish analysis in your browser.** The analysis board, game review and hints use
+  Stockfish 19 (the lite WebAssembly build, about 1.8 MB, downloaded once and cached). It runs
+  on your own computer, about ten times faster than Gambit, so analysis is far stronger and
+  costs the server nothing. The eval and depth update as it searches. Its win/draw/loss
+  chances are Stockfish's own, for strong engine play, so they show many draws. If the
+  browser cannot run it, the server's engine is used instead. Gambit is still the opponent
+  in Play.
+- **Games played: real results.** For each position, how often each move was played and how
+  those games ended (White won / drawn / Black won), from the Lichess opening explorer: master
+  games, or rated Lichess games by players rated 1800 and up. Click a move to play it. Needs
+  `LICHESS_TOKEN` on the server.
 - **Positions from screenshots, photos and PDFs.** Drop or browse a `.png`, `.jpeg`, `.webp`,
   `.gif` or `.pdf` (HEIC works in Safari), or paste a screenshot with ⌘V / Ctrl+V (on a Mac,
   ⌘⇧⌃4 copies a screenshot). Claude's vision reads every board diagram in the file, then the
@@ -95,6 +106,7 @@ python -m pytest tests -q
 | `TT_SIZE` | `250000` | Transposition table entries per worker (roughly 50–100 MB each). The default fits Render's free tier (512 MB). |
 | `SYZYGY_PATH` | — | Folder of Syzygy `.rtbw`/`.rtbz` files. The engine also probes these inside its search. |
 | `TB_ONLINE` | `1` | Set to `0` to stop using the Lichess tablebase API |
+| `LICHESS_TOKEN` | — | A Lichess API token (create one at lichess.org/account/oauth/token, no permissions needed). Turns on the "Games played" statistics from the Lichess opening explorer. |
 | `ANTHROPIC_API_KEY` | — | Turns on reading boards from images and PDFs. Without it the rest of the app works and the editor still lets you set up positions by hand. |
 | `RECOGNIZE_MODEL` | `claude-opus-5-5` | Claude model that reads the boards |
 | `RECOGNIZE_EFFORT` | `medium` | Thinking effort for reading (`low` is cheaper, `high` more careful) |
@@ -122,6 +134,12 @@ moves so far in UCI notation (for example `e2e4`).
 - `POST /api/recognize` `{data, media_type}` reads the chess boards in an image or PDF (base64;
   images up to 5 MB, PDFs up to 15 MB). Returns up to 6 boards, each with a FEN, a label,
   orientation, confidence, notes and any problems that make the position illegal.
+- `POST /api/describe` `{fen?, moves, raw}` takes the lines Stockfish found in the browser (UCI
+  moves, scores and WDL from the side to move) and returns them as `/api/analyze` would: SAN,
+  evals from White's point of view, chances, book moves and opening. Tablebase positions get
+  the exact tablebase answer.
+- `GET /api/explorer?fen=&db=masters|lichess` returns real game statistics for a position from
+  the Lichess opening explorer, cached (a week for masters, 6 hours for Lichess games).
 - `GET /api/features` says which optional features are on (`{"recognize": true}`).
 - `GET /api/health`
 
@@ -140,8 +158,10 @@ engine/
 server.py       HTTP server (standard library only)
 pgnparse.py     PGN -> games (moves, SAN, clocks)
 lichess.py      Lichess broadcast client with caching and back-off
+explorer.py     game statistics from the Lichess opening explorer
 recognize.py    board positions from images and PDFs (Claude vision), with rate limits
 static/         web board (plain HTML/CSS/JS, no build step)
+static/stockfish/  Stockfish 19 lite (WebAssembly, GPLv3; see its README and COPYING)
 tests/
 ```
 

@@ -231,6 +231,7 @@ select { margin-left: 6px; }
 .badge.book { background: #3b4f2c; color: #c7e6a8; }
 .badge.tablebase { background: #4a2f55; color: #e3bff0; }
 .badge.search { background: #253a5c; color: #b8d0ff; }
+.badge.stockfish { background: #1f4a45; color: #a8efe2; }
 .pv { white-space: pre-line; margin-top: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
 
 .moves {
@@ -444,3 +445,20 @@ body.modal-open { overflow: hidden; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #reviewTime { flex: 1; min-width: 0; }
 .stale { opacity: 0.35; pointer-events: none; }
+
+/* ---------- game statistics ---------- */
+
+.seg { display: flex; gap: 2px; background: #2a2f3a; border-radius: 6px; padding: 2px; }
+.seg button { background: transparent; border: none; padding: 2px 8px; font-size: 0.75rem; color: var(--muted); }
+.seg button.active { background: #3a4252; color: var(--text); }
+.stats-head { font-size: 0.82rem; margin-bottom: 6px; }
+.stats-opening { font-weight: 600; font-size: 0.88rem; margin-bottom: 2px; }
+.stats { list-style: none; margin: 0; padding: 0; }
+.stats li { display: grid; grid-template-columns: 60px 46px minmax(0, 1fr); align-items: center; gap: 8px;
+            padding: 3px 6px; border-radius: 6px; font-size: 0.85rem; }
+.stats li.clickable { cursor: pointer; }
+.stats li.clickable:hover { background: #2a2f3a; }
+.stats .st-san { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.stats .st-games { color: var(--muted); font-size: 0.78rem; display: flex; flex-direction: column; line-height: 1.1; }
+.stats .st-games small { font-size: 0.68rem; }
+.stats .wdl-text { margin-top: 1px; font-size: 0.68rem; white-space: nowrap; }

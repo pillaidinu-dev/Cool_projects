@@ -78,6 +78,21 @@ def wdl_of_eval(ev):
     return {"w": w, "d": 100 - w - l, "l": l}
 
 
+def _wdl_from_permille(wdl, sign):
+    """UCI "wdl W D L" (per mille, side to move) -> White's chances in whole percent."""
+    try:
+        w, d, l = (max(0, int(x)) for x in wdl)
+    except (TypeError, ValueError):
+        return None
+    total = w + d + l
+    if not total:
+        return None
+    if sign < 0:
+        w, l = l, w
+    pw, pl = round(100 * w / total), round(100 * l / total)
+    return {"w": pw, "d": max(0, 100 - pw - pl), "l": pl}
+
+
 def pv_to_san(board, pv):
     b = board.copy(stack=False)
     out = []
@@ -198,6 +213,60 @@ class Engine:
         return {"move": info.pv[0].uci(), "san": board.san(info.pv[0]), "eval": ev,
                 "wdl": wdl_of_eval(ev), "pv": pv_to_san(board, info.pv[:10]),
                 "depth": info.depth, "_score": info.score}
+
+    def describe(self, board, raw):
+        """Shape an outside engine's lines (Stockfish in the browser) like analyze() does.
+
+        raw = {"lines": [{"pv": [uci, ...], "cp": int | None, "mate": int | None,
+                          "wdl": [win, draw, loss] per mille | None, "depth": int}],
+               "nodes": int, "nps": int, "time": seconds}
+        Scores and WDL are from the side to move, as UCI engines report them. A position
+        in the tablebase gets the exact tablebase answer instead.
+        """
+        if board.is_game_over(claim_draw=False):
+            return None
+        tb = self.tablebase.probe_root(board)
+        if tb is not None:
+            out = self._tb_result(board, tb)
+            out["lines"] = [{k: out[k] for k in ("move", "san", "eval", "wdl", "pv")}]
+        else:
+            sign = 1 if board.turn == chess.WHITE else -1
+            found = []
+            for ln in (raw or {}).get("lines") or []:
+                pv = []
+                b = board.copy(stack=False)
+                for u in (ln.get("pv") or [])[:30]:
+                    try:
+                        m = chess.Move.from_uci(str(u))
+                    except ValueError:
+                        break
+                    if not b.is_legal(m):
+                        break
+                    pv.append(m)
+                    b.push(m)
+                if not pv or any(f["move"] == pv[0].uci() for f in found):
+                    continue
+                if ln.get("mate") is not None:
+                    ev = {"mate": int(ln["mate"]) * sign}
+                else:
+                    ev = {"cp": int(ln.get("cp") or 0) * sign}
+                wdl = _wdl_from_permille(ln.get("wdl"), sign) or wdl_of_eval(ev)
+                found.append({"move": pv[0].uci(), "san": board.san(pv[0]), "eval": ev, "wdl": wdl,
+                              "pv": pv_to_san(board, pv[:12]), "pv_uci": [m.uci() for m in pv],
+                              "depth": int(ln.get("depth") or 0)})
+            if not found:
+                return None
+            best = found[0]
+            out = {
+                "move": best["move"], "san": best["san"], "source": "stockfish",
+                "eval": best["eval"], "wdl": best["wdl"], "pv": best["pv"], "pv_uci": best["pv_uci"],
+                "depth": best["depth"], "nodes": int(raw.get("nodes") or 0),
+                "nps": int(raw.get("nps") or 0), "time": float(raw.get("time") or 0),
+                "lines": [{k: ln[k] for k in ("move", "san", "eval", "wdl", "pv", "depth")} for ln in found],
+            }
+        out["book"] = [board.san(m) for m, _ in self.book.candidates(board)]
+        out["opening"] = self.book.name_for(board)
+        return out
 
     def analyze(self, board, time_limit=2.0, on_info=None, lines=1):
         """Full-strength analysis: eval, win/draw/loss, best move and principal variation.

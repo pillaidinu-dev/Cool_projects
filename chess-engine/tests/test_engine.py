@@ -216,3 +216,31 @@ def test_analyze_lines_capped_by_legal_moves():
     board = chess.Board("7k/8/8/8/8/8/8/K6R b - - 0 1")     # Black king: only Kg7/Kg8
     out = offline_engine().analyze(board, time_limit=0.5, lines=5)
     assert len(out["lines"]) == board.legal_moves.count()
+
+
+def test_describe_stockfish_lines():
+    eng = offline_engine(workers=1)
+    board = chess.Board()
+    board.push_uci("e2e4")              # Black to move: scores are from Black's side
+    raw = {"lines": [
+        {"pv": ["e7e5", "g1f3", "b8c6"], "cp": -30, "mate": None, "wdl": [50, 800, 150], "depth": 20},
+        {"pv": ["c7c5", "zzzz"], "cp": -40, "mate": None, "wdl": None, "depth": 20},
+        {"pv": ["e7e5"], "cp": 0, "mate": None, "wdl": None, "depth": 3},     # duplicate move
+        {"pv": ["e2e4"], "cp": 0, "mate": None, "wdl": None, "depth": 3},     # illegal
+    ], "nodes": 1000, "nps": 500, "time": 2.0}
+    out = eng.describe(board, raw)
+    assert out["source"] == "stockfish" and out["san"] == "e5"
+    assert out["eval"] == {"cp": 30}                  # White's point of view
+    assert out["wdl"] == {"w": 15, "d": 80, "l": 5}   # Stockfish's own WDL, flipped to White
+    assert out["pv"] == ["e5", "Nf3", "Nc6"]
+    assert [ln["san"] for ln in out["lines"]] == ["e5", "c5"]
+    assert out["lines"][1]["pv"] == ["c5"]
+    assert out["lines"][1]["wdl"]["w"] > 0          # model chances when Stockfish gave none
+
+
+def test_describe_mate_and_empty():
+    eng = offline_engine(workers=1)
+    board = chess.Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+    out = eng.describe(board, {"lines": [{"pv": ["a1a8"], "mate": 1, "cp": None, "depth": 5}]})
+    assert out["eval"] == {"mate": 1} and out["wdl"] == {"w": 100, "d": 0, "l": 0}
+    assert eng.describe(board, {"lines": []}) is None

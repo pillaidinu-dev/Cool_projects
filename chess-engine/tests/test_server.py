@@ -154,8 +154,33 @@ def test_features_and_recognize_endpoint(base_url, monkeypatch):
             return [{"label": "main", "fen": "8/8/8/8/8/8/8/K6k w - - 0 1"}]
 
     monkeypatch.setattr(server, "RECOGNIZER", FakeRec())
-    assert json.loads(get(base_url, "/api/features")[1]) == {"recognize": True}
+    assert json.loads(get(base_url, "/api/features")[1])["recognize"] is True
     status, body = post(base_url, "/api/recognize", {"data": "eA==", "media_type": "image/png"})
     assert status == 200 and body["boards"][0]["fen"].startswith("8/8")
     status, body = post(base_url, "/api/recognize", {"data": "eA==", "media_type": "text/plain"})
     assert status == 400 and "PNG" in body["error"]
+
+
+def test_describe_endpoint(base_url):
+    raw = {"lines": [{"pv": ["e2e4", "e7e5"], "cp": 25, "mate": None, "wdl": None, "depth": 18}],
+           "nodes": 5, "nps": 5, "time": 1.0}
+    status, body = post(base_url, "/api/describe", {"moves": [], "raw": raw})
+    assert status == 200
+    a = body["analysis"]
+    assert a["source"] == "stockfish" and a["san"] == "e4" and a["pv"] == ["e4", "e5"]
+    assert post(base_url, "/api/describe", {"moves": [], "raw": {}})[0] == 400
+
+
+def test_explorer_endpoint(base_url, monkeypatch):
+    from explorer import Explorer
+    reply = {"white": 2, "draws": 1, "black": 1, "opening": {"eco": "A00", "name": "Start"},
+             "moves": [{"uci": "e2e4", "san": "e4", "averageRating": 2500, "white": 2, "draws": 1,
+                        "black": 1, "game": None, "opening": None}]}
+    monkeypatch.setattr(server, "EXPLORER", Explorer(token="t", fetch=lambda url: json.dumps(reply)))
+    status, body = get(base_url, "/api/explorer?db=masters&fen=" + urllib.request.quote(
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"))
+    data = json.loads(body)
+    assert status == 200 and data["games"] == 4 and data["moves"][0]["san"] == "e4"
+    monkeypatch.setattr(server, "EXPLORER", Explorer(token=""))
+    status, body = get(base_url, "/api/explorer?fen=x")
+    assert status == 503

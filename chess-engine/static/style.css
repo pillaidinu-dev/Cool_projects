@@ -9,7 +9,7 @@
   --accent: #5b8def;
   --hint: rgba(255, 170, 0, 0.85);
   --best: rgba(80, 160, 255, 0.8);
-  --board-size: min(88vw, 76vh, 640px);
+  --board-size: min(88vw, calc(100vh - 150px), 640px);
 }
 
 * { box-sizing: border-box; }
@@ -35,6 +35,16 @@ body {
 }
 
 /* ---------- board ---------- */
+
+/* The board is the main view: on wide screens it stays in place while the panel
+   beside it scrolls; on narrow screens it comes first, with its controls under it. */
+.board-col { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 1100px) {
+  .board-col { position: sticky; top: 12px; }
+}
+.board-nav { display: flex; gap: 6px; padding-left: 32px; }
+.board-nav[hidden] { display: none; }
+.board-nav button { flex: 1; font-size: 1rem; padding: 7px 0; }
 
 .board-area { display: flex; gap: 10px; }
 
@@ -232,6 +242,9 @@ select { margin-left: 6px; }
   .layout { padding: 10px; }
   .board-area { gap: 6px; }
   .eval-bar { width: 14px; }
+  .board-nav { padding-left: 20px; }
+  .top { padding: 10px 12px 0; }
+  .top .sub { display: none; }
 }
 
 /* ---------- tabs and study ---------- */
@@ -270,7 +283,6 @@ textarea {
   cursor: pointer;
 }
 .file-btn:hover { background: #343a47; }
-.nav button { flex: 1; font-size: 1rem; padding: 6px 0; }
 
 .variation-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;

@@ -12,7 +12,8 @@
   </header>
 
   <main class="layout">
-    <section class="board-area">
+    <section class="board-col">
+    <div class="board-area">
       <div class="eval-bar" id="evalBar" title="Evaluation (White's point of view)">
         <div class="eval-fill" id="evalFill"></div>
         <span class="eval-label" id="evalLabel">0.0</span>
@@ -31,6 +32,14 @@
         </svg>
         <div class="promo" id="promo" hidden></div>
       </div>
+    </div>
+    <div class="board-nav" id="boardNav" hidden>
+      <button id="navFirst" title="Start (Home / ↑)" aria-label="Start">⏮</button>
+      <button id="navPrev" title="Back (←)" aria-label="Back">◀</button>
+      <button id="navNext" title="Forward (→)" aria-label="Forward">▶</button>
+      <button id="navLast" title="End (End / ↓)" aria-label="End">⏭</button>
+      <button id="studyFlip" title="Flip board" aria-label="Flip board">⇅</button>
+    </div>
     </section>
 
     <aside class="panel">
@@ -116,13 +125,6 @@
           <div class="card-title">Game</div>
           <div class="game-header" id="gameHeader"></div>
           <select id="gamePicker" class="wide" hidden></select>
-          <div class="row gap nav">
-            <button id="navFirst" title="Start (Home / ↑)">⏮</button>
-            <button id="navPrev" title="Back (←)">◀</button>
-            <button id="navNext" title="Forward (→)">▶</button>
-            <button id="navLast" title="End (End / ↓)">⏭</button>
-            <button id="studyFlip" title="Flip board">⇅</button>
-          </div>
           <div class="row gap wrap">
             <label class="toggle"><input type="checkbox" id="engineOn" checked> Engine analysis</label>
           </div>

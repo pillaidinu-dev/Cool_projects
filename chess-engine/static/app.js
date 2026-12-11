@@ -321,9 +321,15 @@ function renderMoves() {
     li.innerHTML = `<span class="num">${startNo + k / 2}.</span>${cell(k - offset)}${cell(k + 1 - offset)}`;
     ol.appendChild(li);
   }
+  // Keep the current move visible by scrolling the move list only, never the page.
   const cur = ol.querySelector(".current");
-  if (cur) cur.scrollIntoView({ block: "nearest" });
-  else if (!study) ol.scrollTop = ol.scrollHeight;
+  if (cur) {
+    const lr = ol.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+    if (cr.top < lr.top) ol.scrollTop += cr.top - lr.top - 4;
+    else if (cr.bottom > lr.bottom) ol.scrollTop += cr.bottom - lr.bottom + 4;
+  } else if (!study) {
+    ol.scrollTop = ol.scrollHeight;
+  }
   renderVariation();
 }
 
@@ -1347,6 +1353,7 @@ function setMode(mode) {
   $("tabStudy").classList.toggle("active", mode === "study");
   $("playPanel").hidden = mode !== "play";
   $("studyPanel").hidden = mode !== "study";
+  $("boardNav").hidden = mode !== "study";
   app.arrows = [];
   if (mode === "study") {
     if (!app.study) app.study = newStudy();

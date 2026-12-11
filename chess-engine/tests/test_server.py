@@ -130,3 +130,11 @@ def test_analyze_finished_game_returns_null(base_url):
     moves = ["f2f3", "e7e5", "g2g4", "d8h4"]
     status, d = post(base_url, "/api/analyze", {"moves": moves, "time": 0.2})
     assert status == 200 and d["analysis"] is None
+
+
+def test_analyze_lines_param(base_url):
+    status, d = post(base_url, "/api/analyze", {"moves": ["e2e4"], "time": 0.6, "lines": 3})
+    assert status == 200
+    a = d["analysis"]
+    assert len(a["lines"]) == 3 and "wdl" in a
+    assert post(base_url, "/api/analyze", {"moves": [], "lines": "lots"})[0] == 400

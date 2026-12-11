@@ -332,3 +332,57 @@ textarea {
 .clocks { margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
 .clocks .meta { font-family: system-ui, sans-serif; }
 .new-move { color: #ffd48a; font-size: 0.82rem; margin-top: 4px; }
+
+/* ---------- files ---------- */
+
+.dropzone {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  border: 2px dashed #3b4250; border-radius: 8px; padding: 14px 10px;
+  cursor: pointer; text-align: center; transition: background 0.15s, border-color 0.15s;
+}
+.dropzone:hover, .dropzone.over, body.dragging .dropzone { border-color: var(--accent); background: rgba(91, 141, 239, 0.08); }
+.dz-main { font-weight: 600; font-size: 0.95rem; }
+.dz-sub { font-size: 0.82rem; color: var(--muted); }
+.file-lib { margin-top: 10px; }
+.file-lib[hidden] { display: none; }
+.lib-head { margin: 0 0 4px; }
+.file-list { list-style: none; margin: 0; padding: 0; max-height: 190px; overflow-y: auto; }
+.file-list li {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px;
+  border-radius: 6px; cursor: pointer; font-size: 0.88rem;
+}
+.file-list li:hover { background: #2a2f3a; }
+.file-list li.active { background: #303848; }
+.file-list .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-list .fmeta { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.file-list .fdel { background: transparent; border: none; color: var(--muted); padding: 0 4px; font-size: 1rem; }
+.file-list .fdel:hover { color: #ff8a80; background: transparent; }
+body.dragging::after {
+  content: "Drop PGN files to open them"; position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.4rem; font-weight: 600; color: #fff;
+  background: rgba(20, 30, 50, 0.7); border: 4px dashed var(--accent); pointer-events: none;
+}
+
+/* ---------- win / draw / loss ---------- */
+
+.wdl { margin-top: 10px; }
+.wdl[hidden], .top-moves[hidden] { display: none; }
+.wdl-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #333; }
+.wdl-bar span { display: block; height: 100%; transition: width 0.3s; }
+.wdl-bar .w { background: #f2f2f2; }
+.wdl-bar .d { background: #8a8f99; }
+.wdl-bar .l { background: #1b1b1b; }
+.wdl-text { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+.wdl-text b { color: var(--text); font-weight: 600; }
+.top-moves { list-style: none; margin: 10px 0 0; padding: 0; }
+.top-moves li {
+  display: grid; grid-template-columns: 64px 54px 1fr; align-items: center; gap: 8px;
+  padding: 4px 6px; border-radius: 6px; font-size: 0.85rem;
+}
+.top-moves li.clickable { cursor: pointer; }
+.top-moves li.clickable:hover { background: #2a2f3a; }
+.top-moves .tm-san { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.top-moves .tm-eval { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.top-moves .wdl-text { margin-top: 1px; font-size: 0.68rem; }
+.insight .wdl-line { color: var(--muted); font-size: 0.82rem; }

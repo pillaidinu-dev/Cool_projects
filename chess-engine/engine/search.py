@@ -88,13 +88,19 @@ class Searcher:
         self.node_limit = None
         self.can_stop = False
         self.seldepth = 0
+        self.root_exclude = set()
 
     # ------------------------------------------------------------------ API
 
-    def search(self, board, max_depth=64, time_limit=None, node_limit=None, on_info=None):
-        """Iteratively deepen until a limit is hit. Returns the last completed SearchInfo."""
+    def search(self, board, max_depth=64, time_limit=None, node_limit=None, on_info=None, exclude=()):
+        """Iteratively deepen until a limit is hit. Returns the last completed SearchInfo.
+
+        Root moves in `exclude` are skipped, which finds the best *other* move: run it
+        repeatedly for the top N lines ("multi-PV").
+        """
         board = board.copy()
-        root_moves = list(board.legal_moves)
+        self.root_exclude = set(exclude)
+        root_moves = [m for m in board.legal_moves if m not in self.root_exclude]
         if not root_moves:
             return None
 
@@ -348,6 +354,8 @@ class Searcher:
         moves = self._order_moves(board, tt_move, ply)
         if not moves:
             return -MATE + ply if in_check else 0
+        if ply == 0 and self.root_exclude:
+            moves = [m for m in moves if m not in self.root_exclude]
 
         futile = (not pv_node and not in_check and depth <= 2
                   and abs(alpha) < MATE_BOUND and static + (0, 150, 320)[depth] <= alpha)

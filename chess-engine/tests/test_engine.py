@@ -171,3 +171,48 @@ def test_analyze_reports_eval_and_pv():
     out = offline_engine().analyze(chess.Board("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), time_limit=1)
     assert out["san"] == "Rd8#"
     assert out["eval"] == {"mate": 1}
+
+
+# --------------------------------------------------- win/draw/loss, multi-PV
+
+from engine.engine import wdl_of_eval  # noqa: E402
+
+
+@pytest.mark.parametrize("ev", [{"cp": c} for c in (-900, -150, -20, 0, 35, 120, 400)] +
+                         [{"mate": 3}, {"mate": -2}, {"tb": 2}, {"tb": 0}, {"tb": -1}])
+def test_wdl_adds_up_to_100(ev):
+    w = wdl_of_eval(ev)
+    assert w["w"] + w["d"] + w["l"] == 100 and min(w.values()) >= 0
+
+
+def test_wdl_is_symmetric_and_monotonic():
+    assert wdl_of_eval({"cp": 0})["w"] == wdl_of_eval({"cp": 0})["l"]
+    a, b = wdl_of_eval({"cp": 80}), wdl_of_eval({"cp": -80})
+    assert (a["w"], a["l"]) == (b["l"], b["w"])
+    wins = [wdl_of_eval({"cp": c})["w"] for c in range(-500, 501, 50)]
+    assert wins == sorted(wins)
+    assert wdl_of_eval({"mate": 2}) == {"w": 100, "d": 0, "l": 0}
+    assert wdl_of_eval({"mate": -1}) == {"w": 0, "d": 0, "l": 100}
+
+
+def test_search_can_exclude_root_moves():
+    board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+    info = Searcher().search(board, time_limit=1, exclude=[chess.Move.from_uci("d1d8")])
+    assert info.pv[0].uci() != "d1d8"
+
+
+def test_analyze_returns_distinct_top_lines_with_wdl():
+    out = offline_engine().analyze(chess.Board("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"),
+                                   time_limit=1.5, lines=3)
+    moves = [ln["move"] for ln in out["lines"]]
+    assert moves[0] == "d1d8" and len(set(moves)) == 3
+    assert out["lines"][0]["wdl"] == {"w": 100, "d": 0, "l": 0}
+    assert out["wdl"]["w"] == 100
+    for ln in out["lines"]:
+        assert sum(ln["wdl"].values()) == 100 and ln["pv"][0] == ln["san"]
+
+
+def test_analyze_lines_capped_by_legal_moves():
+    board = chess.Board("7k/8/8/8/8/8/8/K6R b - - 0 1")     # Black king: only Kg7/Kg8
+    out = offline_engine().analyze(board, time_limit=0.5, lines=5)
+    assert len(out["lines"]) == board.legal_moves.count()

@@ -14,6 +14,11 @@ const MARK_COLOR = { inaccuracy: "#e6c34a", mistake: "#f0913a", blunder: "#ef535
 const LIVE_ANALYSIS_TIME = 1.0;
 const MAX_PGN_FILE = 4 * 1024 * 1024;
 const LIVE_POLL_MS = 15000;
+const LIVE_LINES = 3;                // candidate moves shown with their own win/draw/loss
+const LIB_KEY = "gambit.files";      // PGN files saved in this browser
+const LIB_MAX_FILES = 40;
+// Win/draw/loss model, the same as the server's (engine/engine.py: WDL_A, WDL_B).
+const WDL_A = 110, WDL_B = 55;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -41,6 +46,7 @@ const app = {
   analyzeTimer: null,
   live: null,           // the Lichess broadcast round being followed
   livePoll: null,
+  currentFileId: null,  // library file on the board
 };
 
 // ---------------------------------------------------------------- server
@@ -66,24 +72,24 @@ async function apiGet(path) {
 const payload = (extra = {}) => ({ fen: app.startFen, moves: app.moves, ...extra });
 const lineKey = (fen, moves) => fen + "|" + moves.join(" ");
 
-function cacheGet(key, time) {
+function cacheGet(key, time, lines = 1) {
   const hit = app.cache.get(key);
-  return hit && hit.time >= time ? hit.analysis : null;
+  return hit && hit.time >= time && hit.lines >= lines ? hit.analysis : null;
 }
 
-function cachePut(key, time, analysis) {
+function cachePut(key, time, analysis, lines = 1) {
   const hit = app.cache.get(key);
-  if (hit && hit.time > time) return;
-  app.cache.set(key, { time, analysis });
+  if (hit && hit.time >= time && hit.lines >= lines) return;
+  app.cache.set(key, { time, lines, analysis });
   if (app.cache.size > 3000) app.cache.delete(app.cache.keys().next().value);
 }
 
-async function fetchAnalysis(fen, moves, time) {
+async function fetchAnalysis(fen, moves, time, lines = 1) {
   const key = lineKey(fen, moves);
-  const hit = cacheGet(key, time);
+  const hit = cacheGet(key, time, lines);
   if (hit) return hit;
-  const data = await api("/api/analyze", { fen, moves, time });
-  if (data.analysis) cachePut(key, time, data.analysis);
+  const data = await api("/api/analyze", { fen, moves, time, lines });
+  if (data.analysis) cachePut(key, time, data.analysis, lines);
   return data.analysis;
 }
 
@@ -167,6 +173,35 @@ function shortEval(ev) {
   if (ev.tb !== undefined) return ev.tb >= 2 ? "1-0" : ev.tb <= -2 ? "0-1" : "½";
   if (ev.mate !== undefined) return "M" + Math.abs(ev.mate);
   return Math.abs(ev.cp / 100).toFixed(1);
+}
+
+function wdlOfEval(ev) {
+  // White's chances in whole percent, as the server computes them.
+  if (!ev) return null;
+  if (ev.result) {
+    if (ev.result === "1-0") return { w: 100, d: 0, l: 0 };
+    if (ev.result === "0-1") return { w: 0, d: 0, l: 100 };
+    return { w: 0, d: 100, l: 0 };
+  }
+  if (ev.mate !== undefined) return ev.mate > 0 ? { w: 100, d: 0, l: 0 } : { w: 0, d: 0, l: 100 };
+  if (ev.tb !== undefined) return ev.tb >= 2 ? { w: 100, d: 0, l: 0 } : ev.tb <= -2 ? { w: 0, d: 0, l: 100 } : { w: 0, d: 100, l: 0 };
+  const logistic = (x) => 1 / (1 + Math.exp(Math.max(-60, Math.min(60, x))));
+  const w = Math.round(100 * logistic((WDL_A - ev.cp) / WDL_B));
+  const l = Math.round(100 * logistic((WDL_A + ev.cp) / WDL_B));
+  return { w, d: 100 - w - l, l };
+}
+
+const wdlOf = (r) => (r ? r.wdl || wdlOfEval(r.eval) : null);
+
+function wdlBar(wdl, compact = false) {
+  const bar = `<div class="wdl-bar" title="White ${wdl.w}% · Draw ${wdl.d}% · Black ${wdl.l}%">` +
+    `<span class="w" style="width:${wdl.w}%"></span><span class="d" style="width:${wdl.d}%"></span>` +
+    `<span class="l" style="width:${wdl.l}%"></span></div>`;
+  const text = compact
+    ? `<div class="wdl-text"><span>White ${wdl.w}%</span><span>Draw ${wdl.d}%</span><span>Black ${wdl.l}%</span></div>`
+    : `<div class="wdl-text"><span>White wins <b>${wdl.w}%</b></span><span>Draw <b>${wdl.d}%</b></span>` +
+      `<span>Black wins <b>${wdl.l}%</b></span></div>`;
+  return bar + text;
 }
 
 // ---------------------------------------------------------------- render
@@ -274,7 +309,9 @@ function renderMoves() {
     if (i === baseIdx) cls.push("base");
     if (mark === "book") cls.push("book");
     const sym = MARK_SYMBOL[mark] ? `<span class="mark ${mark}">${MARK_SYMBOL[mark]}</span>` : "";
-    return `<span class="${cls.join(" ")}" data-ply="${i + 1}">${esc(sans[i])}${sym}</span>`;
+    const after = study && study.review ? wdlOf(study.review.results[i + 1]) : null;
+    const tip = after ? ` title="After ${esc(sans[i])}: White ${after.w}% · Draw ${after.d}% · Black ${after.l}%"` : "";
+    return `<span class="${cls.join(" ")}" data-ply="${i + 1}"${tip}>${esc(sans[i])}${sym}</span>`;
   };
 
   const offset = blackStarts(fen) ? 1 : 0;
@@ -327,8 +364,23 @@ function renderInfo(info) {
   if (!info) {
     for (const id of ["infoSource", "infoEval", "infoDepth", "infoNodes", "infoNps"]) $(id).textContent = "—";
     $("infoPv").textContent = "";
+    $("infoWdl").hidden = true;
+    $("topMoves").hidden = true;
     return;
   }
+  const wdl = info.source === "book" ? null : wdlOf(info);
+  $("infoWdl").hidden = !(app.showEval && wdl);
+  if (app.showEval && wdl) $("infoWdl").innerHTML = wdlBar(wdl);
+  const lines = app.showEval && info.lines && info.lines.length > 1 ? info.lines : [];
+  $("topMoves").hidden = !lines.length;
+  $("topMoves").innerHTML = lines.map((ln) => {
+    const w = ln.wdl || wdlOfEval(ln.eval);
+    const label = moveLabel(app.moves.length, ln.san, app.startFen);
+    const click = app.mode === "study" ? "clickable" : "";
+    return `<li class="${click}" data-uci="${esc(ln.move)}" title="${esc((ln.pv || []).join(" "))}">` +
+      `<span class="tm-san">${esc(label)}</span><span class="tm-eval">${esc(compactEval(ln.eval))}</span>` +
+      `<div>${wdlBar(w, true)}</div></li>`;
+  }).join("");
   const src = SOURCE_LABEL[info.source] || info.source || "—";
   $("infoSource").innerHTML = info.source ? `<span class="badge ${esc(info.source)}">${esc(src)}</span>` : "—";
   let evalText = app.showEval ? formatEval(info.eval) : "hidden";
@@ -433,11 +485,11 @@ function showAnalysis(a, kind = "best") {
   renderArrows();
 }
 
-async function analyzeNow(kind = "best", time = LIVE_ANALYSIS_TIME) {
+async function analyzeNow(kind = "best", time = LIVE_ANALYSIS_TIME, lines = LIVE_LINES) {
   if (!app.pos || app.pos.status.over) return null;
   const token = app.token;
   try {
-    const a = await fetchAnalysis(app.startFen, app.moves.slice(), time);
+    const a = await fetchAnalysis(app.startFen, app.moves.slice(), time, lines);
     if (token !== app.token || !a) return null;
     showAnalysis(a, kind);
     return a;
@@ -532,7 +584,7 @@ function scheduleAnalysis() {
     return;
   }
   if (s.review && s.review.running && known) return;   // the review will refine it
-  if (cacheGet(lineKey(app.startFen, app.moves), LIVE_ANALYSIS_TIME)) return;
+  if (cacheGet(lineKey(app.startFen, app.moves), LIVE_ANALYSIS_TIME, LIVE_LINES)) return;
   if (!known) renderInfo(null);
   // Wait a moment so that stepping quickly through a game does not queue searches.
   app.analyzeTimer = setTimeout(() => analyzeNow("best", LIVE_ANALYSIS_TIME), 250);
@@ -666,18 +718,116 @@ function openGame(i) {
   showStudyPosition();
 }
 
-async function loadPgnText(text) {
-  $("pgnError").textContent = "";
+function defaultFileName(games) {
+  const h = games[0].headers;
+  if (games.length > 1) return `${h.Event || "Games"} (${games.length} games)`;
+  if (h.White || h.Black) return `${h.White || "?"} – ${h.Black || "?"}`;
+  return h.Event || "Pasted game";
+}
+
+// Loads PGN text. Returns null on success, or an error message.
+// opts: name (file name), save (keep it in the library), open (put it on the board), fileId
+async function loadPgnText(text, opts = {}) {
+  const { save = true, open = true } = opts;
+  let data;
   try {
-    const data = await api("/api/pgn", { pgn: text });
+    data = await api("/api/pgn", { pgn: text });
+  } catch (err) {
+    return err.message;
+  }
+  let fileId = opts.fileId || null;
+  let note = "";
+  if (save) {
+    fileId = libAdd(opts.name || defaultFileName(data.games), text, data.games.length);
+    if (!fileId) note = "Opened, but it is too big to keep in this browser's storage.";
+  }
+  if (open) {
     stopLive();
+    app.currentFileId = fileId;
     app.games = data.games;
     renderPicker();
     $("loadBox").open = false;
     openGame(0);
-  } catch (err) {
-    $("pgnError").textContent = err.message;
   }
+  renderLibrary();
+  if (note) $("pgnError").textContent = note;
+  return null;
+}
+
+// ------------------------------------------------------- file library
+// Uploaded and pasted PGNs are kept in localStorage, newest first, so you can come
+// back to them. When storage is full the oldest files are dropped.
+
+function libLoad() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LIB_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function libStore(list) {
+  list = list.slice(0, LIB_MAX_FILES);
+  while (list.length) {
+    try {
+      localStorage.setItem(LIB_KEY, JSON.stringify(list));
+      return list;
+    } catch {
+      list.pop();                 // over quota: drop the oldest and retry
+    }
+  }
+  localStorage.removeItem(LIB_KEY);
+  return [];
+}
+
+function libAdd(name, text, games) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const others = libLoad().filter((f) => f.text !== text);   // re-uploading moves it to the top
+  const stored = libStore([{ id, name, games, size: text.length, savedAt: Date.now(), text }, ...others]);
+  return stored.some((f) => f.id === id) ? id : null;
+}
+
+function libRemove(id) {
+  libStore(libLoad().filter((f) => f.id !== id));
+  if (app.currentFileId === id) app.currentFileId = null;
+  renderLibrary();
+}
+
+function fmtSize(chars) {
+  return chars < 1024 ? `${chars} B` : chars < 1024 * 1024 ? `${Math.round(chars / 1024)} KB` : `${(chars / 1048576).toFixed(1)} MB`;
+}
+
+function renderLibrary() {
+  const files = libLoad();
+  $("fileLib").hidden = !files.length;
+  $("fileList").innerHTML = files.map((f) => {
+    const date = new Date(f.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const games = `${f.games} game${f.games === 1 ? "" : "s"}`;
+    const active = f.id === app.currentFileId ? " active" : "";
+    return `<li class="file${active}" data-file="${esc(f.id)}" title="Open ${esc(f.name)}">` +
+      `<span class="fname">${esc(f.name)}</span><span class="fmeta">${games} · ${fmtSize(f.size)} · ${date}</span>` +
+      `<button class="fdel" data-del="${esc(f.id)}" title="Remove from this browser" aria-label="Remove">×</button></li>`;
+  }).join("");
+}
+
+async function handleFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length) return;
+  if (app.mode !== "study") setMode("study");
+  $("pgnError").textContent = "";
+  const errors = [];
+  let opened = false;
+  for (const f of files) {
+    if (f.size > MAX_PGN_FILE) {
+      errors.push(`${f.name}: over 4 MB, split it into smaller files`);
+      continue;
+    }
+    const err = await loadPgnText(await f.text(), { name: f.name, open: !opened });
+    if (err) errors.push(`${f.name}: ${err}`);
+    else opened = true;
+  }
+  if (errors.length) $("pgnError").textContent = errors.join(" · ");
 }
 
 // ------------------------------------------------- live Lichess broadcasts
@@ -689,6 +839,7 @@ function fmtWhen(ms) {
 
 function stopLive() {
   clearTimeout(app.livePoll);
+  if (app.live) app.currentFileId = null;
   app.live = null;
   $("liveBrowser").hidden = true;
   renderLiveStatus();
@@ -741,6 +892,8 @@ async function openTour(tourId, roundId = null, gameId = null) {
   try {
     const d = await apiGet(`/api/lichess/tour?id=${encodeURIComponent(tourId)}`);
     stopLive();
+    app.currentFileId = null;
+    renderLibrary();
     app.live = { tourId, tour: d.tour, rounds: d.rounds, roundId: null, finished: false, fetchedAt: 0, error: null };
     const tp = $("tourPicker");
     if (![...tp.options].some((o) => o.value === tourId)) {
@@ -885,7 +1038,8 @@ function finalResult(s, i) {
   // Analysis of a finished position comes back empty: score it from the result.
   const lastSan = s.mainSan[i - 1] || "";
   const result = lastSan.endsWith("#") ? (moverIsWhite(i - 1) ? "1-0" : "0-1") : "1/2-1/2";
-  return { source: "final", eval: { result }, move: null, san: null, pv: [], pv_uci: [], book: [] };
+  return { source: "final", eval: { result }, wdl: wdlOfEval({ result }), move: null, san: null,
+           pv: [], pv_uci: [], book: [] };
 }
 
 function classify(review, s, i) {
@@ -1054,6 +1208,14 @@ function renderInsight() {
     cls = "good";
     html = `<b>${esc(played)}</b> is a good move (${esc(evals)}).` +
       (best ? ` The engine slightly preferred <b>${esc(best)}</b>.` : "");
+  }
+  const wb = wdlOf(before), wa = wdlOf(after);
+  if (wb && wa) {
+    const white = moverIsWhite(i);
+    const who = white ? "White" : "Black";
+    const win = (w) => (white ? w.w : w.l);
+    html += `<div class="wdl-line">${who}'s chances: win ${win(wb)}%, draw ${wb.d}% → ` +
+      `win ${win(wa)}%, draw ${wa.d}%</div>`;
   }
   box.className = "insight " + cls;
   box.innerHTML = html;
@@ -1283,7 +1445,54 @@ $("backToGame").onclick = () => {
 $("engineOn").onchange = () => scheduleAnalysis();
 $("reviewBtn").onclick = runReview;
 $("gamePicker").onchange = (e) => openGame(Number(e.target.value));
-$("loadPgn").onclick = () => loadPgnText($("pgnInput").value);
+$("loadPgn").onclick = async () => {
+  $("pgnError").textContent = "";
+  const err = await loadPgnText($("pgnInput").value);
+  if (err) $("pgnError").textContent = err;
+};
+
+$("fileList").addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    const f = libLoad().find((x) => x.id === del.dataset.del);
+    if (f && confirm(`Remove "${f.name}" from this browser?`)) libRemove(f.id);
+    return;
+  }
+  const li = e.target.closest("[data-file]");
+  const f = li && libLoad().find((x) => x.id === li.dataset.file);
+  if (!f) return;
+  $("pgnError").textContent = "";
+  const err = await loadPgnText(f.text, { save: false, fileId: f.id });
+  if (err) $("pgnError").textContent = err;
+});
+
+// Drag PGN files anywhere onto the page.
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+window.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  document.body.classList.add("dragging");
+});
+window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("dragleave", (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) document.body.classList.remove("dragging");
+});
+window.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove("dragging");
+  handleFiles(e.dataTransfer.files);
+});
+
+$("topMoves").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-uci]");
+  if (li && app.mode === "study" && app.pos && app.pos.legal.includes(li.dataset.uci)) studyMove(li.dataset.uci);
+});
 $("liveBrowse").onclick = browseBroadcasts;
 $("tourPicker").onchange = (e) => { if (e.target.value) openTour(e.target.value); };
 $("roundPicker").onchange = (e) => openRound(e.target.value);
@@ -1305,20 +1514,9 @@ document.addEventListener("visibilitychange", () => {
 });
 
 $("pgnFile").onchange = (e) => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = "";
-  if (!file) return;
-  if (file.size > MAX_PGN_FILE) {
-    $("pgnError").textContent = "That file is over 4 MB. Split it into smaller files.";
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const text = String(reader.result);
-    if (text.length < 200_000) $("pgnInput").value = text;
-    loadPgnText(text);
-  };
-  reader.readAsText(file);
+  handleFiles(files);
 };
 
 $("moves").addEventListener("click", (e) => {
@@ -1391,4 +1589,5 @@ $("loadFen").onclick = async () => {
 
 // ---------------------------------------------------------------- start
 
+renderLibrary();
 newGame();

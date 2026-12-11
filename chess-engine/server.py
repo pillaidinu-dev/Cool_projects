@@ -203,8 +203,12 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     raise BadRequest("time must be a number") from None
                 t = max(0.1, min(MAX_ANALYSIS_TIME, t))
+                try:
+                    lines = max(1, min(5, int(payload.get("lines", 1))))
+                except (TypeError, ValueError):
+                    raise BadRequest("lines must be 1-5") from None
                 with SEARCH_SLOTS:
-                    result = ENGINE.analyze(board, time_limit=t)
+                    result = ENGINE.analyze(board, time_limit=t, lines=lines)
                 return self._send(200, {"analysis": result})
 
             return self._send(404, {"error": "not found"})

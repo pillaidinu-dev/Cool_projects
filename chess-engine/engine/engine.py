@@ -49,6 +49,35 @@ def white_pov_eval(score, turn):
     return {"cp": int(score) * sign}
 
 
+# Win/draw/loss model: the chance that strong players convert an evaluation.
+# P(win) = 1 / (1 + exp((A - cp) / B)): +110 cp is a coin flip between a win and a
+# draw, and an equal position is drawn about three times in four. This is a model of
+# the engine's evaluation, not statistics from real games.
+WDL_A, WDL_B = 110.0, 55.0
+
+
+def _logistic(x):
+    return 1.0 / (1.0 + math.exp(max(-60.0, min(60.0, x))))
+
+
+def wdl_of_eval(ev):
+    """White's chances in whole percent: {"w", "d", "l"} that add up to 100."""
+    if ev is None:
+        return None
+    if "mate" in ev:
+        return {"w": 100, "d": 0, "l": 0} if ev["mate"] > 0 else {"w": 0, "d": 0, "l": 100}
+    if "tb" in ev:
+        if ev["tb"] >= 2:
+            return {"w": 100, "d": 0, "l": 0}
+        if ev["tb"] <= -2:
+            return {"w": 0, "d": 0, "l": 100}
+        return {"w": 0, "d": 100, "l": 0}
+    cp = ev.get("cp", 0)
+    w = round(100 * _logistic((WDL_A - cp) / WDL_B))
+    l = round(100 * _logistic((WDL_A + cp) / WDL_B))
+    return {"w": w, "d": 100 - w - l, "l": l}
+
+
 def pv_to_san(board, pv):
     b = board.copy(stack=False)
     out = []
@@ -88,6 +117,7 @@ class Engine:
             "source": "tablebase",
             "tablebase": {"wdl": wdl, "dtz": tb["dtz"], "dtm": tb["dtm"], "provider": tb["source"]},
             "eval": {"tb": wdl, "cp": cp},
+            "wdl": wdl_of_eval({"tb": wdl}),
             "pv": [board.san(tb["move"])],
             "pv_uci": [tb["move"].uci()],
             "depth": None, "nodes": 0, "nps": 0, "time": 0.0,
@@ -101,6 +131,7 @@ class Engine:
             "san": board.san(move),
             "source": "search",
             "eval": white_pov_eval(info.score, board.turn),
+            "wdl": wdl_of_eval(white_pov_eval(info.score, board.turn)),
             "pv": pv_to_san(board, pv),
             "pv_uci": [m.uci() for m in pv],
             "depth": info.depth,
@@ -161,18 +192,50 @@ class Engine:
         info = SearchInfo(max(1, skill.depth), score, searcher.nodes, time.monotonic() - start, [move])
         return self._search_result(board, info, move)
 
-    def analyze(self, board, time_limit=2.0, on_info=None):
-        """Full-strength analysis of the position: eval, best move and principal variation."""
+    @staticmethod
+    def _line(board, info):
+        ev = white_pov_eval(info.score, board.turn)
+        return {"move": info.pv[0].uci(), "san": board.san(info.pv[0]), "eval": ev,
+                "wdl": wdl_of_eval(ev), "pv": pv_to_san(board, info.pv[:10]),
+                "depth": info.depth, "_score": info.score}
+
+    def analyze(self, board, time_limit=2.0, on_info=None, lines=1):
+        """Full-strength analysis: eval, win/draw/loss, best move and principal variation.
+
+        With lines > 1 it also finds the next best moves (multi-PV), each with its own
+        eval and win/draw/loss, in out["lines"] (best first).
+        """
         if board.is_game_over(claim_draw=False):
             return None
         out = None
         tb = self.tablebase.probe_root(board)
         if tb is not None:
             out = self._tb_result(board, tb)
+            out["lines"] = [{k: out[k] for k in ("move", "san", "eval", "wdl", "pv")}]
         else:
-            info = self._with_searcher(
-                lambda s: s.search(board, time_limit=time_limit, on_info=on_info))
+            lines = max(1, min(int(lines), board.legal_moves.count()))
+
+            def run(s):
+                main_time = time_limit if lines == 1 else time_limit * 0.55
+                info = s.search(board, time_limit=main_time, on_info=on_info)
+                found = [self._line(board, info)]
+                excluded = [info.pv[0]]
+                for _ in range(1, lines):
+                    # Other moves, searched no deeper than the best one so scores compare.
+                    alt = s.search(board, max_depth=info.depth, exclude=excluded,
+                                   time_limit=time_limit * 0.45 / (lines - 1))
+                    if alt is None:
+                        break
+                    found.append(self._line(board, alt))
+                    excluded.append(alt.pv[0])
+                return info, found
+
+            info, found = self._with_searcher(run)
             out = self._search_result(board, info)
+            found[1:] = sorted(found[1:], key=lambda ln: ln["_score"], reverse=True)
+            for ln in found:
+                del ln["_score"]
+            out["lines"] = found
         out["book"] = [board.san(m) for m, _ in self.book.candidates(board)]
         out["opening"] = self.book.name_for(board)
         return out

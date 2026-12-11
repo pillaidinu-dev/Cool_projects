@@ -72,6 +72,30 @@
       <!-- Study -->
       <div id="studyPanel" class="stack" hidden>
         <div class="card">
+          <div class="card-title">Files</div>
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="pgnFile" accept=".pgn,.txt,application/x-chess-pgn,text/plain" multiple hidden>
+            <span class="dz-main">Drop PGN files here</span>
+            <span class="dz-sub">or <u>browse your device</u> (several files at once is fine)</span>
+          </label>
+          <div class="file-lib" id="fileLib" hidden>
+            <div class="row lib-head">
+              <span class="muted">My files, saved in this browser</span>
+            </div>
+            <ul class="file-list" id="fileList"></ul>
+          </div>
+          <details id="loadBox">
+            <summary>Paste PGN text</summary>
+            <textarea id="pgnInput" rows="5" spellcheck="false"
+              placeholder="Paste a PGN here: one game, or a whole tournament file"></textarea>
+            <div class="row gap">
+              <button id="loadPgn" class="primary">Load</button>
+            </div>
+          </details>
+          <div class="error" id="pgnError"></div>
+        </div>
+
+        <div class="card">
           <div class="row card-title-row">
             <div class="card-title">Live tournaments</div>
             <span class="live-status" id="liveStatus"></span>
@@ -92,16 +116,6 @@
           <div class="card-title">Game</div>
           <div class="game-header" id="gameHeader"></div>
           <select id="gamePicker" class="wide" hidden></select>
-          <details id="loadBox">
-            <summary>Load a game (PGN)</summary>
-            <textarea id="pgnInput" rows="5" spellcheck="false"
-              placeholder="Paste a PGN here: one game, or a whole tournament file"></textarea>
-            <div class="row gap">
-              <label class="file-btn">Upload .pgn file<input type="file" id="pgnFile" accept=".pgn,.txt,application/x-chess-pgn" hidden></label>
-              <button id="loadPgn" class="primary">Load</button>
-            </div>
-            <div class="error" id="pgnError"></div>
-          </details>
           <div class="row gap nav">
             <button id="navFirst" title="Start (Home / ↑)">⏮</button>
             <button id="navPrev" title="Back (←)">◀</button>
@@ -147,6 +161,8 @@
           <span>Nodes</span><span id="infoNodes">—</span>
           <span>Speed</span><span id="infoNps">—</span>
         </div>
+        <div class="wdl" id="infoWdl" hidden></div>
+        <ol class="top-moves" id="topMoves" hidden></ol>
         <div class="pv" id="infoPv"></div>
       </div>
 

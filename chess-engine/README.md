@@ -15,6 +15,15 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
 - **Analysis and hints.** An eval bar, a hint button that draws the best move as an arrow,
   the engine's principal variation (its expected line of play), depth, node count and speed.
   **Analysis mode** lets you move both sides and analyzes every position.
+- **Your files.** Drag PGN files onto the page, or browse your device and pick several at once.
+  Each file you upload or paste is kept in a "My files" library in your browser, so you can come
+  back to it later or delete it. Nothing is stored on the server.
+- **Win / draw / loss chances.** For the current position, the engine shows White's chances of
+  winning and drawing, and Black's of winning. It also shows its top 3 candidate moves, each
+  with its own chances; click one to play it. The game review shows how each move changed the
+  mover's chances, and hovering over a move in the list shows the chances after it. These come
+  from a model of the engine's evaluation, tuned for strong play (an equal position is drawn
+  about three times in four), not from game statistics.
 - **Analysis board for studying games.** Paste a PGN or upload a `.pgn` file; tournament files
   with many games get a game picker. Step through with the buttons, the arrow keys or by
   clicking moves, with the engine's eval and best-move arrow at every position. Play your own
@@ -90,7 +99,9 @@ moves so far in UCI notation (for example `e2e4`).
   square, game status, opening name and PGN.
 - `POST /api/move` `{fen?, moves, level}` returns the engine's move (with source
   `book`/`tablebase`/`search`, eval, line, depth and nodes) and the new state.
-- `POST /api/analyze` `{fen?, moves, time}` returns a full-strength analysis (time up to 5 s).
+- `POST /api/analyze` `{fen?, moves, time, lines?}` returns a full-strength analysis (time up
+  to 5 s), with win/draw/loss chances. `lines` (1–5) adds the next best moves (multi-PV),
+  each with its own eval and chances.
 - `POST /api/pgn` `{pgn}` returns every game in a PGN (up to 500 games, 4 MB): headers, start
   FEN and main-line moves. Side lines and comments are skipped, and a game stops at its first
   illegal move with an `error` explaining why.

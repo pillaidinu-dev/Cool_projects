@@ -19,6 +19,27 @@ function splitCompletionsAttempts(value) {
   return match ? { completions: Number(match[1]), attempts: Number(match[2]) } : { completions: 0, attempts: 0 };
 }
 
+// Runs `fn` over `items` with at most `concurrency` in flight at once. ESPN's
+// box-score endpoint is undocumented with no published rate limit, and
+// firing every game in a full season (200+ by midseason) at once holds that
+// many in-flight HTTP responses and JSON parses in memory simultaneously --
+// enough, in practice, to push a small instance to its memory ceiling and
+// enough concurrent traffic to one host to risk ESPN throttling it. A modest
+// cap bounds both; network latency, not local concurrency, dominates the
+// walk's wall-clock time either way, so it costs little speed.
+async function mapWithConcurrency(items, concurrency, fn) {
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+}
+
+const SEASON_FETCH_CONCURRENCY = 12;
+
 // Merges one game's stat line into a player's running season total. `deltas`
 // are summed by default; keys listed in `maxFields` (e.g. longest run) are
 // maxed instead, since a season "long" is the best single play, not a sum.
@@ -70,75 +91,73 @@ export async function buildLeaders(games, fetchSummary, todayGameIds) {
   const touchdowns = [];
   const errors = [];
 
-  await Promise.all(
-    games.map(async (game) => {
-      let summary;
-      try {
-        summary = await fetchSummary(game.id);
-      } catch (err) {
-        errors.push({ game: game.name, error: err.message });
-        return;
-      }
+  await mapWithConcurrency(games, SEASON_FETCH_CONCURRENCY, async (game) => {
+    let summary;
+    try {
+      summary = await fetchSummary(game.id);
+    } catch (err) {
+      errors.push({ game: game.name, error: err.message });
+      return;
+    }
 
-      for (const teamBlock of summary?.boxscore?.players || []) {
-        const teamAbbr = teamBlock.team?.abbreviation;
-        for (const category of teamBlock.statistics || []) {
-          const labels = category.labels || [];
-          for (const entry of category.athletes || []) {
-            const name = entry.athlete?.displayName;
-            if (!name) continue;
-            const position = entry.athlete?.position?.abbreviation;
-            const stats = entry.stats || [];
-            const base = { name, team: teamAbbr, position, game: game.name };
+    for (const teamBlock of summary?.boxscore?.players || []) {
+      const teamAbbr = teamBlock.team?.abbreviation;
+      for (const category of teamBlock.statistics || []) {
+        const labels = category.labels || [];
+        for (const entry of category.athletes || []) {
+          const name = entry.athlete?.displayName;
+          if (!name) continue;
+          const position = entry.athlete?.position?.abbreviation;
+          const stats = entry.stats || [];
+          const base = { name, team: teamAbbr, position, game: game.name };
 
-            if (category.name === 'passing') {
-              const row = {
-                ...base,
-                completionsAttempts: statFor(labels, stats, ['C/ATT', 'CMP/ATT']),
-                yards: toNumber(statFor(labels, stats, ['YDS'])),
-                touchdowns: toNumber(statFor(labels, stats, ['TD'])),
-                interceptions: toNumber(statFor(labels, stats, ['INT'])),
-                rating: statFor(labels, stats, ['RTG', 'QBR']),
-              };
-              if (row.yards || row.touchdowns || row.completionsAttempts) passing.push(row);
-            } else if (category.name === 'rushing') {
-              const row = {
-                ...base,
-                carries: toNumber(statFor(labels, stats, ['CAR'])),
-                yards: toNumber(statFor(labels, stats, ['YDS'])),
-                touchdowns: toNumber(statFor(labels, stats, ['TD'])),
-                long: statFor(labels, stats, ['LONG']),
-              };
-              if (row.yards || row.touchdowns || row.carries) rushing.push(row);
-            } else if (category.name === 'receiving') {
-              const row = {
-                ...base,
-                receptions: toNumber(statFor(labels, stats, ['REC'])),
-                yards: toNumber(statFor(labels, stats, ['YDS'])),
-                touchdowns: toNumber(statFor(labels, stats, ['TD'])),
-                long: statFor(labels, stats, ['LONG']),
-              };
-              if (row.receptions || row.yards || row.touchdowns) receiving.push(row);
-            }
+          if (category.name === 'passing') {
+            const row = {
+              ...base,
+              completionsAttempts: statFor(labels, stats, ['C/ATT', 'CMP/ATT']),
+              yards: toNumber(statFor(labels, stats, ['YDS'])),
+              touchdowns: toNumber(statFor(labels, stats, ['TD'])),
+              interceptions: toNumber(statFor(labels, stats, ['INT'])),
+              rating: statFor(labels, stats, ['RTG', 'QBR']),
+            };
+            if (row.yards || row.touchdowns || row.completionsAttempts) passing.push(row);
+          } else if (category.name === 'rushing') {
+            const row = {
+              ...base,
+              carries: toNumber(statFor(labels, stats, ['CAR'])),
+              yards: toNumber(statFor(labels, stats, ['YDS'])),
+              touchdowns: toNumber(statFor(labels, stats, ['TD'])),
+              long: statFor(labels, stats, ['LONG']),
+            };
+            if (row.yards || row.touchdowns || row.carries) rushing.push(row);
+          } else if (category.name === 'receiving') {
+            const row = {
+              ...base,
+              receptions: toNumber(statFor(labels, stats, ['REC'])),
+              yards: toNumber(statFor(labels, stats, ['YDS'])),
+              touchdowns: toNumber(statFor(labels, stats, ['TD'])),
+              long: statFor(labels, stats, ['LONG']),
+            };
+            if (row.receptions || row.yards || row.touchdowns) receiving.push(row);
           }
         }
       }
+    }
 
-      for (const play of summary?.scoringPlays || []) {
-        if (!isTouchdownPlay(play)) continue;
-        if (todayGameIds && !todayGameIds.has(game.id)) continue;
-        touchdowns.push({
-          game: game.name,
-          day: game.day,
-          team: play.team?.abbreviation,
-          period: play.period?.number,
-          clock: play.clock?.displayValue,
-          description: play.text,
-          scorer: extractScorer(play),
-        });
-      }
-    }),
-  );
+    for (const play of summary?.scoringPlays || []) {
+      if (!isTouchdownPlay(play)) continue;
+      if (todayGameIds && !todayGameIds.has(game.id)) continue;
+      touchdowns.push({
+        game: game.name,
+        day: game.day,
+        team: play.team?.abbreviation,
+        period: play.period?.number,
+        clock: play.clock?.displayValue,
+        description: play.text,
+        scorer: extractScorer(play),
+      });
+    }
+  });
 
   passing.sort((a, b) => b.yards - a.yards);
   rushing.sort((a, b) => b.yards - a.yards);
@@ -166,57 +185,55 @@ export async function buildSeasonLeaders(games, fetchSummary) {
   const touchdowns = new Map();
   const errors = [];
 
-  await Promise.all(
-    games.map(async (game) => {
-      let summary;
-      try {
-        summary = await fetchSummary(game.id);
-      } catch (err) {
-        errors.push({ game: game.name, error: err.message });
-        return;
-      }
+  await mapWithConcurrency(games, SEASON_FETCH_CONCURRENCY, async (game) => {
+    let summary;
+    try {
+      summary = await fetchSummary(game.id);
+    } catch (err) {
+      errors.push({ game: game.name, error: err.message });
+      return;
+    }
 
-      for (const teamBlock of summary?.boxscore?.players || []) {
-        const teamAbbr = teamBlock.team?.abbreviation;
-        for (const category of teamBlock.statistics || []) {
-          const labels = category.labels || [];
-          for (const entry of category.athletes || []) {
-            const name = entry.athlete?.displayName;
-            if (!name) continue;
-            const position = entry.athlete?.position?.abbreviation;
-            const stats = entry.stats || [];
-            const key = `${teamAbbr}|${name}`;
-            const base = { name, team: teamAbbr, position };
+    for (const teamBlock of summary?.boxscore?.players || []) {
+      const teamAbbr = teamBlock.team?.abbreviation;
+      for (const category of teamBlock.statistics || []) {
+        const labels = category.labels || [];
+        for (const entry of category.athletes || []) {
+          const name = entry.athlete?.displayName;
+          if (!name) continue;
+          const position = entry.athlete?.position?.abbreviation;
+          const stats = entry.stats || [];
+          const key = `${teamAbbr}|${name}`;
+          const base = { name, team: teamAbbr, position };
 
-            if (category.name === 'passing') {
-              const { completions, attempts } = splitCompletionsAttempts(statFor(labels, stats, ['C/ATT', 'CMP/ATT']));
-              const yards = toNumber(statFor(labels, stats, ['YDS']));
-              const touchdownsThrown = toNumber(statFor(labels, stats, ['TD']));
-              const interceptions = toNumber(statFor(labels, stats, ['INT']));
-              if (!attempts && !yards && !touchdownsThrown) continue;
-              accumulatePlayer(passing, key, base, { completions, attempts, yards, touchdowns: touchdownsThrown, interceptions });
-            } else if (category.name === 'rushing') {
-              const carries = toNumber(statFor(labels, stats, ['CAR']));
-              const yards = toNumber(statFor(labels, stats, ['YDS']));
-              const td = toNumber(statFor(labels, stats, ['TD']));
-              const long = toNumber(statFor(labels, stats, ['LONG']));
-              if (!carries && !yards && !td) continue;
-              accumulatePlayer(rushing, key, base, { carries, yards, touchdowns: td, long }, ['long']);
-              if (td) accumulatePlayer(touchdowns, key, base, { touchdowns: td });
-            } else if (category.name === 'receiving') {
-              const receptions = toNumber(statFor(labels, stats, ['REC']));
-              const yards = toNumber(statFor(labels, stats, ['YDS']));
-              const td = toNumber(statFor(labels, stats, ['TD']));
-              const long = toNumber(statFor(labels, stats, ['LONG']));
-              if (!receptions && !yards && !td) continue;
-              accumulatePlayer(receiving, key, base, { receptions, yards, touchdowns: td, long }, ['long']);
-              if (td) accumulatePlayer(touchdowns, key, base, { touchdowns: td });
-            }
+          if (category.name === 'passing') {
+            const { completions, attempts } = splitCompletionsAttempts(statFor(labels, stats, ['C/ATT', 'CMP/ATT']));
+            const yards = toNumber(statFor(labels, stats, ['YDS']));
+            const touchdownsThrown = toNumber(statFor(labels, stats, ['TD']));
+            const interceptions = toNumber(statFor(labels, stats, ['INT']));
+            if (!attempts && !yards && !touchdownsThrown) continue;
+            accumulatePlayer(passing, key, base, { completions, attempts, yards, touchdowns: touchdownsThrown, interceptions });
+          } else if (category.name === 'rushing') {
+            const carries = toNumber(statFor(labels, stats, ['CAR']));
+            const yards = toNumber(statFor(labels, stats, ['YDS']));
+            const td = toNumber(statFor(labels, stats, ['TD']));
+            const long = toNumber(statFor(labels, stats, ['LONG']));
+            if (!carries && !yards && !td) continue;
+            accumulatePlayer(rushing, key, base, { carries, yards, touchdowns: td, long }, ['long']);
+            if (td) accumulatePlayer(touchdowns, key, base, { touchdowns: td });
+          } else if (category.name === 'receiving') {
+            const receptions = toNumber(statFor(labels, stats, ['REC']));
+            const yards = toNumber(statFor(labels, stats, ['YDS']));
+            const td = toNumber(statFor(labels, stats, ['TD']));
+            const long = toNumber(statFor(labels, stats, ['LONG']));
+            if (!receptions && !yards && !td) continue;
+            accumulatePlayer(receiving, key, base, { receptions, yards, touchdowns: td, long }, ['long']);
+            if (td) accumulatePlayer(touchdowns, key, base, { touchdowns: td });
           }
         }
       }
-    }),
-  );
+    }
+  });
 
   const passingRows = [...passing.values()]
     .map((r) => ({ ...r, completionsAttempts: `${r.completions}/${r.attempts}` }))
@@ -251,51 +268,49 @@ export async function buildTouchdownStreaks(games, fetchSummary, windowSize = 6)
   // game's position in the original `games` array -- rides along on every
   // entry instead, so the tail-of-history slice below can still recover
   // chronological order without needing the games to have resolved in it.
-  await Promise.all(
-    games.map(async (game, index) => {
-      let summary;
-      try {
-        summary = await fetchSummary(game.id);
-      } catch (err) {
-        errors.push({ game: game.name, error: err.message });
-        return;
-      }
+  await mapWithConcurrency(games, SEASON_FETCH_CONCURRENCY, async (game, index) => {
+    let summary;
+    try {
+      summary = await fetchSummary(game.id);
+    } catch (err) {
+      errors.push({ game: game.name, error: err.message });
+      return;
+    }
 
-      // A player can show up under both rushing and receiving in the same
-      // game (a back with a receiving score too) -- combine them into one
-      // per-game total before recording this game's entry.
-      const thisGame = new Map(); // key -> { name, team, position, td }
-      for (const teamBlock of summary?.boxscore?.players || []) {
-        const teamAbbr = teamBlock.team?.abbreviation;
-        for (const category of teamBlock.statistics || []) {
-          if (category.name !== 'rushing' && category.name !== 'receiving') continue;
-          const labels = category.labels || [];
-          for (const entry of category.athletes || []) {
-            const name = entry.athlete?.displayName;
-            if (!name) continue;
-            const position = entry.athlete?.position?.abbreviation;
-            const td = toNumber(statFor(labels, entry.stats || [], ['TD']));
-            const key = `${teamAbbr}|${name}`;
-            const existing = thisGame.get(key);
-            if (existing) {
-              existing.td += td;
-            } else {
-              thisGame.set(key, { name, team: teamAbbr, position, td });
-            }
+    // A player can show up under both rushing and receiving in the same
+    // game (a back with a receiving score too) -- combine them into one
+    // per-game total before recording this game's entry.
+    const thisGame = new Map(); // key -> { name, team, position, td }
+    for (const teamBlock of summary?.boxscore?.players || []) {
+      const teamAbbr = teamBlock.team?.abbreviation;
+      for (const category of teamBlock.statistics || []) {
+        if (category.name !== 'rushing' && category.name !== 'receiving') continue;
+        const labels = category.labels || [];
+        for (const entry of category.athletes || []) {
+          const name = entry.athlete?.displayName;
+          if (!name) continue;
+          const position = entry.athlete?.position?.abbreviation;
+          const td = toNumber(statFor(labels, entry.stats || [], ['TD']));
+          const key = `${teamAbbr}|${name}`;
+          const existing = thisGame.get(key);
+          if (existing) {
+            existing.td += td;
+          } else {
+            thisGame.set(key, { name, team: teamAbbr, position, td });
           }
         }
       }
+    }
 
-      for (const [key, { name, team, position, td }] of thisGame) {
-        let player = byPlayer.get(key);
-        if (!player) {
-          player = { name, team, position, entries: [] };
-          byPlayer.set(key, player);
-        }
-        player.entries.push({ index, td });
+    for (const [key, { name, team, position, td }] of thisGame) {
+      let player = byPlayer.get(key);
+      if (!player) {
+        player = { name, team, position, entries: [] };
+        byPlayer.set(key, player);
       }
-    }),
-  );
+      player.entries.push({ index, td });
+    }
+  });
 
   const rows = [...byPlayer.values()]
     .map((p) => {
@@ -375,51 +390,49 @@ export async function buildFantasyLeaders(games, fetchSummary, limit = 25) {
   const players = new Map();
   const errors = [];
 
-  await Promise.all(
-    games.map(async (game) => {
-      let summary;
-      try {
-        summary = await fetchSummary(game.id);
-      } catch (err) {
-        errors.push({ game: game.name, error: err.message });
-        return;
-      }
+  await mapWithConcurrency(games, SEASON_FETCH_CONCURRENCY, async (game) => {
+    let summary;
+    try {
+      summary = await fetchSummary(game.id);
+    } catch (err) {
+      errors.push({ game: game.name, error: err.message });
+      return;
+    }
 
-      for (const teamBlock of summary?.boxscore?.players || []) {
-        const teamAbbr = teamBlock.team?.abbreviation;
-        for (const category of teamBlock.statistics || []) {
-          const labels = category.labels || [];
-          for (const entry of category.athletes || []) {
-            const name = entry.athlete?.displayName;
-            if (!name) continue;
-            const position = entry.athlete?.position?.abbreviation;
-            const stats = entry.stats || [];
-            const key = `${teamAbbr}|${name}`;
-            const base = { name, team: teamAbbr, position };
+    for (const teamBlock of summary?.boxscore?.players || []) {
+      const teamAbbr = teamBlock.team?.abbreviation;
+      for (const category of teamBlock.statistics || []) {
+        const labels = category.labels || [];
+        for (const entry of category.athletes || []) {
+          const name = entry.athlete?.displayName;
+          if (!name) continue;
+          const position = entry.athlete?.position?.abbreviation;
+          const stats = entry.stats || [];
+          const key = `${teamAbbr}|${name}`;
+          const base = { name, team: teamAbbr, position };
 
-            if (category.name === 'passing') {
-              const passYards = toNumber(statFor(labels, stats, ['YDS']));
-              const passTouchdowns = toNumber(statFor(labels, stats, ['TD']));
-              const interceptions = toNumber(statFor(labels, stats, ['INT']));
-              if (!passYards && !passTouchdowns && !interceptions) continue;
-              addFantasyStats(players, key, base, { passYards, passTouchdowns, interceptions }, game.id);
-            } else if (category.name === 'rushing') {
-              const rushYards = toNumber(statFor(labels, stats, ['YDS']));
-              const rushTouchdowns = toNumber(statFor(labels, stats, ['TD']));
-              if (!rushYards && !rushTouchdowns) continue;
-              addFantasyStats(players, key, base, { rushYards, rushTouchdowns }, game.id);
-            } else if (category.name === 'receiving') {
-              const receptions = toNumber(statFor(labels, stats, ['REC']));
-              const recYards = toNumber(statFor(labels, stats, ['YDS']));
-              const recTouchdowns = toNumber(statFor(labels, stats, ['TD']));
-              if (!receptions && !recYards && !recTouchdowns) continue;
-              addFantasyStats(players, key, base, { receptions, recYards, recTouchdowns }, game.id);
-            }
+          if (category.name === 'passing') {
+            const passYards = toNumber(statFor(labels, stats, ['YDS']));
+            const passTouchdowns = toNumber(statFor(labels, stats, ['TD']));
+            const interceptions = toNumber(statFor(labels, stats, ['INT']));
+            if (!passYards && !passTouchdowns && !interceptions) continue;
+            addFantasyStats(players, key, base, { passYards, passTouchdowns, interceptions }, game.id);
+          } else if (category.name === 'rushing') {
+            const rushYards = toNumber(statFor(labels, stats, ['YDS']));
+            const rushTouchdowns = toNumber(statFor(labels, stats, ['TD']));
+            if (!rushYards && !rushTouchdowns) continue;
+            addFantasyStats(players, key, base, { rushYards, rushTouchdowns }, game.id);
+          } else if (category.name === 'receiving') {
+            const receptions = toNumber(statFor(labels, stats, ['REC']));
+            const recYards = toNumber(statFor(labels, stats, ['YDS']));
+            const recTouchdowns = toNumber(statFor(labels, stats, ['TD']));
+            if (!receptions && !recYards && !recTouchdowns) continue;
+            addFantasyStats(players, key, base, { receptions, recYards, recTouchdowns }, game.id);
           }
         }
       }
-    }),
-  );
+    }
+  });
 
   const rows = [...players.values()]
     .map((r) => ({ ...r, games: r.gameIds.size, fantasyPoints: fantasyPointsFor(r) }))

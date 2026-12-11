@@ -12,6 +12,41 @@
   </header>
 
   <main class="layout">
+    <aside class="panel analysis-col" id="analysisCol">
+      <div class="card">
+        <div class="row card-title-row">
+          <div class="card-title">Engine</div>
+          <label class="toggle small"><input type="checkbox" id="showEval" checked> Show evaluation</label>
+        </div>
+        <div class="info-grid">
+          <span>Source</span><span id="infoSource">—</span>
+          <span>Eval</span><span id="infoEval">—</span>
+          <span>Depth</span><span id="infoDepth">—</span>
+          <span>Nodes</span><span id="infoNodes">—</span>
+          <span>Speed</span><span id="infoNps">—</span>
+        </div>
+        <div class="wdl" id="infoWdl" hidden></div>
+        <ol class="top-moves" id="topMoves" hidden></ol>
+        <div class="pv" id="infoPv"></div>
+      </div>
+
+      <div class="card" id="reviewCard" hidden>
+        <div class="card-title">Game review</div>
+        <div class="row gap wrap">
+          <select id="reviewTime" title="Engine thinking time per move">
+            <option value="0.4">Quick 0.4s</option>
+            <option value="1">Normal 1s</option>
+            <option value="2">Deep 2s</option>
+          </select>
+          <button id="reviewBtn" class="primary">Review game</button>
+        </div>
+        <div class="progress" id="reviewProgress" hidden><div class="progress-fill" id="reviewFill"></div><span id="reviewText"></span></div>
+        <div id="graphBox" hidden><svg class="graph" id="graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-label="Evaluation graph: click to jump to a move"></svg></div>
+        <table class="summary" id="reviewSummary" hidden></table>
+        <div class="insight" id="insight" hidden></div>
+      </div>
+    </aside>
+
     <section class="board-col">
     <div class="board-area">
       <div class="eval-bar" id="evalBar" title="Evaluation (White's point of view)">
@@ -42,7 +77,7 @@
     </div>
     </section>
 
-    <aside class="panel">
+    <aside class="panel controls-col">
       <div class="tabs" role="tablist">
         <button id="tabPlay" class="tab active" role="tab">Play</button>
         <button id="tabStudy" class="tab" role="tab">Analysis board</button>
@@ -83,10 +118,15 @@
         <div class="card">
           <div class="card-title">Files</div>
           <label class="dropzone" id="dropzone">
-            <input type="file" id="pgnFile" accept=".pgn,.txt,application/x-chess-pgn,text/plain" multiple hidden>
-            <span class="dz-main">Drop PGN files here</span>
-            <span class="dz-sub">or <u>browse your device</u> (several files at once is fine)</span>
+            <input type="file" id="pgnFile" multiple hidden
+              accept=".pgn,.txt,application/x-chess-pgn,text/plain,image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif,.heic,.heif,application/pdf,.pdf">
+            <span class="dz-main">Drop PGN files, screenshots or PDFs here</span>
+            <span class="dz-sub">or <u>browse your device</u>. You can also paste a screenshot (⌘V / Ctrl+V).</span>
           </label>
+          <div class="row gap wrap">
+            <button id="setupBtn" title="Place pieces by hand">Set up a position</button>
+            <span class="muted small" id="imageNote"></span>
+          </div>
           <div class="file-lib" id="fileLib" hidden>
             <div class="row lib-head">
               <span class="muted">My files, saved in this browser</span>
@@ -134,38 +174,6 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">Game review</div>
-          <div class="row gap">
-            <select id="reviewTime" title="Thinking time per position">
-              <option value="0.4">Quick (0.4s / move)</option>
-              <option value="1">Normal (1s / move)</option>
-              <option value="2">Deep (2s / move)</option>
-            </select>
-            <button id="reviewBtn" class="primary">Review game</button>
-          </div>
-          <div class="progress" id="reviewProgress" hidden><div class="progress-fill" id="reviewFill"></div><span id="reviewText"></span></div>
-          <div id="graphBox" hidden><svg class="graph" id="graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-label="Evaluation graph: click to jump to a move"></svg></div>
-          <table class="summary" id="reviewSummary" hidden></table>
-          <div class="insight" id="insight" hidden></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="row card-title-row">
-          <div class="card-title">Engine</div>
-          <label class="toggle small"><input type="checkbox" id="showEval" checked> Show evaluation</label>
-        </div>
-        <div class="info-grid">
-          <span>Source</span><span id="infoSource">—</span>
-          <span>Eval</span><span id="infoEval">—</span>
-          <span>Depth</span><span id="infoDepth">—</span>
-          <span>Nodes</span><span id="infoNodes">—</span>
-          <span>Speed</span><span id="infoNps">—</span>
-        </div>
-        <div class="wdl" id="infoWdl" hidden></div>
-        <ol class="top-moves" id="topMoves" hidden></ol>
-        <div class="pv" id="infoPv"></div>
       </div>
 
       <div class="card">
@@ -188,6 +196,46 @@
       </details>
     </aside>
   </main>
+
+  <div class="modal" id="editor" hidden role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="modal-box">
+      <div class="row card-title-row">
+        <div class="card-title" id="editorTitle">Set up a position</div>
+        <button id="edClose" class="ghost" aria-label="Close">✕</button>
+      </div>
+      <div class="ed-status" id="edStatus"></div>
+      <select id="edBoards" class="wide" hidden aria-label="Boards found"></select>
+      <div class="ed-body">
+        <div class="ed-left">
+          <div class="ed-board" id="edBoard" aria-label="Position editor"></div>
+          <div class="ed-palette" id="edPalette"></div>
+        </div>
+        <div class="ed-right">
+          <img id="edPreview" class="ed-preview" alt="Your image" hidden>
+          <label>To move
+            <select id="edTurn"><option value="w">White</option><option value="b">Black</option></select>
+          </label>
+          <div class="ed-castle">
+            <span class="muted small">Castling</span>
+            <label class="toggle small"><input type="checkbox" data-c="K"> White O-O</label>
+            <label class="toggle small"><input type="checkbox" data-c="Q"> White O-O-O</label>
+            <label class="toggle small"><input type="checkbox" data-c="k"> Black O-O</label>
+            <label class="toggle small"><input type="checkbox" data-c="q"> Black O-O-O</label>
+          </div>
+          <div class="row gap wrap">
+            <button id="edFlip">Flip</button>
+            <button id="edClear">Clear</button>
+            <button id="edStart">Start position</button>
+          </div>
+          <div class="ed-warn" id="edWarn"></div>
+        </div>
+      </div>
+      <div class="row gap ed-actions">
+        <button id="edCancel">Cancel</button>
+        <button id="edUse" class="primary">Analyze this position</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

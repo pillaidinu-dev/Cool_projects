@@ -18,6 +18,12 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
 - **Your files.** Drag PGN files onto the page, or browse your device and pick several at once.
   Each file you upload or paste is kept in a "My files" library in your browser, so you can come
   back to it later or delete it. Nothing is stored on the server.
+- **Positions from screenshots, photos and PDFs.** Drop or browse a `.png`, `.jpeg`, `.webp`,
+  `.gif` or `.pdf` (HEIC works in Safari), or paste a screenshot with ⌘V / Ctrl+V (on a Mac,
+  ⌘⇧⌃4 copies a screenshot). Claude's vision reads every board diagram in the file, then the
+  position opens in an editor for you to check against your image and fix: place or remove
+  pieces, set the side to move and castling. Only then is it analyzed. **Set up a position**
+  opens the same editor to place pieces by hand. Needs `ANTHROPIC_API_KEY` on the server.
 - **Win / draw / loss chances.** For the current position, the engine shows White's chances of
   winning and drawing, and Black's of winning. It also shows its top 3 candidate moves, each
   with its own chances; click one to play it. The game review shows how each move changed the
@@ -89,6 +95,10 @@ python -m pytest tests -q
 | `TT_SIZE` | `250000` | Transposition table entries per worker (roughly 50–100 MB each). The default fits Render's free tier (512 MB). |
 | `SYZYGY_PATH` | — | Folder of Syzygy `.rtbw`/`.rtbz` files. The engine also probes these inside its search. |
 | `TB_ONLINE` | `1` | Set to `0` to stop using the Lichess tablebase API |
+| `ANTHROPIC_API_KEY` | — | Turns on reading boards from images and PDFs. Without it the rest of the app works and the editor still lets you set up positions by hand. |
+| `RECOGNIZE_MODEL` | `claude-opus-5-5` | Claude model that reads the boards |
+| `RECOGNIZE_EFFORT` | `medium` | Thinking effort for reading (`low` is cheaper, `high` more careful) |
+| `RECOGNIZE_PER_HOUR` / `RECOGNIZE_PER_DAY` | `20` / `300` | Images read per visitor per hour, and in total per day, so a public site cannot run up your bill |
 
 ## API
 
@@ -109,6 +119,10 @@ moves so far in UCI notation (for example `e2e4`).
   `GET /api/lichess/resolve?url=` wrap Lichess's public broadcast API. The server caches the
   answers (rounds for 8 s), so many viewers of one round cost Lichess about one request every
   8 seconds. If Lichess rate-limits it, the server waits a minute and serves the last copy.
+- `POST /api/recognize` `{data, media_type}` reads the chess boards in an image or PDF (base64;
+  images up to 5 MB, PDFs up to 15 MB). Returns up to 6 boards, each with a FEN, a label,
+  orientation, confidence, notes and any problems that make the position illegal.
+- `GET /api/features` says which optional features are on (`{"recognize": true}`).
 - `GET /api/health`
 
 Evals are from White's point of view: `{"cp": 35}`, `{"mate": 3}` (White mates in 3), or
@@ -126,6 +140,7 @@ engine/
 server.py       HTTP server (standard library only)
 pgnparse.py     PGN -> games (moves, SAN, clocks)
 lichess.py      Lichess broadcast client with caching and back-off
+recognize.py    board positions from images and PDFs (Claude vision), with rate limits
 static/         web board (plain HTML/CSS/JS, no build step)
 tests/
 ```

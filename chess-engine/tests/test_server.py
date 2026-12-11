@@ -138,3 +138,24 @@ def test_analyze_lines_param(base_url):
     a = d["analysis"]
     assert len(a["lines"]) == 3 and "wdl" in a
     assert post(base_url, "/api/analyze", {"moves": [], "lines": "lots"})[0] == 400
+
+
+def test_features_and_recognize_endpoint(base_url, monkeypatch):
+    import recognize
+    status, body = get(base_url, "/api/features")
+    assert status == 200 and "recognize" in json.loads(body)
+
+    class FakeRec:
+        enabled = True
+
+        def recognize(self, data, media_type, client_id):
+            if media_type != "image/png":
+                raise recognize.RecognizeError("Use a PNG, JPEG, WebP, GIF or PDF file.")
+            return [{"label": "main", "fen": "8/8/8/8/8/8/8/K6k w - - 0 1"}]
+
+    monkeypatch.setattr(server, "RECOGNIZER", FakeRec())
+    assert json.loads(get(base_url, "/api/features")[1]) == {"recognize": True}
+    status, body = post(base_url, "/api/recognize", {"data": "eA==", "media_type": "image/png"})
+    assert status == 200 and body["boards"][0]["fen"].startswith("8/8")
+    status, body = post(base_url, "/api/recognize", {"data": "eA==", "media_type": "text/plain"})
+    assert status == 400 and "PNG" in body["error"]

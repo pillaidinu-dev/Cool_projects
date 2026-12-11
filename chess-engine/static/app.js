@@ -198,7 +198,7 @@ function wdlBar(wdl, compact = false) {
     `<span class="w" style="width:${wdl.w}%"></span><span class="d" style="width:${wdl.d}%"></span>` +
     `<span class="l" style="width:${wdl.l}%"></span></div>`;
   const text = compact
-    ? `<div class="wdl-text"><span>White ${wdl.w}%</span><span>Draw ${wdl.d}%</span><span>Black ${wdl.l}%</span></div>`
+    ? `<div class="wdl-text"><span>W ${wdl.w}%</span><span>D ${wdl.d}%</span><span>B ${wdl.l}%</span></div>`
     : `<div class="wdl-text"><span>White wins <b>${wdl.w}%</b></span><span>Draw <b>${wdl.d}%</b></span>` +
       `<span>Black wins <b>${wdl.l}%</b></span></div>`;
   return bar + text;
@@ -369,11 +369,12 @@ function renderInfo(info) {
   app.lastInfo = info;
   if (!info) {
     for (const id of ["infoSource", "infoEval", "infoDepth", "infoNodes", "infoNps"]) $(id).textContent = "—";
-    $("infoPv").textContent = "";
-    $("infoWdl").hidden = true;
-    $("topMoves").hidden = true;
+    // Keep the old chances, candidate moves and line in place (faded) until new ones
+    // arrive: hiding them would shrink the panel and make the page, and the board, jump.
+    for (const id of ["infoWdl", "topMoves", "infoPv"]) $(id).classList.add("stale");
     return;
   }
+  for (const id of ["infoWdl", "topMoves", "infoPv"]) $(id).classList.remove("stale");
   const wdl = info.source === "book" ? null : wdlOf(info);
   $("infoWdl").hidden = !(app.showEval && wdl);
   if (app.showEval && wdl) $("infoWdl").innerHTML = wdlBar(wdl);
@@ -656,7 +657,9 @@ function renderGameHeader() {
   const s = app.study;
   const h = s.headers;
   let html;
-  if (!h) {
+  if (!h && s.note) {
+    html = `<div class="players">${esc(s.note)}</div><div class="meta">Move the pieces for either side to explore.</div>`;
+  } else if (!h) {
     html = `<div class="meta">Free analysis board: move the pieces for either side, or load a game below.</div>`;
   } else {
     const side = (name, elo) => esc(name || "?") + (elo ? ` <span class="meta">(${esc(elo)})</span>` : "");
@@ -824,7 +827,14 @@ async function handleFiles(fileList) {
   $("pgnError").textContent = "";
   const errors = [];
   let opened = false;
+  // A screenshot or PDF goes to the position reader; only the first one is read.
+  const visual = files.find(isVisualFile);
+  if (visual) {
+    if (files.filter(isVisualFile).length > 1) errors.push("Read the first image only: drop images one at a time");
+    recognizeFile(visual);
+  }
   for (const f of files) {
+    if (isVisualFile(f)) continue;
     if (f.size > MAX_PGN_FILE) {
       errors.push(`${f.name}: over 4 MB, split it into smaller files`);
       continue;
@@ -1354,6 +1364,7 @@ function setMode(mode) {
   $("playPanel").hidden = mode !== "play";
   $("studyPanel").hidden = mode !== "study";
   $("boardNav").hidden = mode !== "study";
+  $("reviewCard").hidden = mode !== "study";
   app.arrows = [];
   if (mode === "study") {
     if (!app.study) app.study = newStudy();
@@ -1546,6 +1557,10 @@ $("graph").addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (!$("editor").hidden) {
+    if (e.key === "Escape") closeEditor();
+    return;
+  }
   if (app.mode !== "study" || e.target.closest("input, textarea, select")) return;
   const keys = {
     ArrowLeft: navPrev,
@@ -1593,6 +1608,328 @@ $("loadFen").onclick = async () => {
     newGame(fen);
   }
 };
+
+// ------------------------------------------- positions from images and PDFs
+// Screenshots, photos and PDF pages go to /api/recognize, which reads the board with
+// Claude's vision. The result always opens in the editor first, so you can check it
+// and fix any square before analysing.
+
+const IMAGE_MAX_EDGE = 1568;                 // larger images are scaled down by the API anyway
+const IMAGE_MAX_BYTES = 4.5 * 1024 * 1024;
+const PDF_MAX_BYTES = 15 * 1024 * 1024;
+const PALETTE = ["K", "Q", "R", "B", "N", "P", "", "k", "q", "r", "b", "n", "p"];
+const features = { recognize: null };
+
+const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+const isImage = (f) => (f.type || "").startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name || "");
+const isVisualFile = (f) => isPdf(f) || isImage(f);
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = () => reject(new Error("could not read the file"));
+    r.readAsDataURL(blob);
+  });
+}
+
+function loadImage(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => resolve({ img, url });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("this browser cannot open that image. Save it as PNG or JPEG and try again"));
+    };
+    img.src = url;
+  });
+}
+
+const canvasBlob = (canvas, type, q) => new Promise((res) => canvas.toBlob(res, type, q));
+
+// Any image the browser can open (including HEIC in Safari) -> a PNG or JPEG the API accepts,
+// at most IMAGE_MAX_EDGE pixels on the long side.
+async function prepareImage(file) {
+  const { img, url } = await loadImage(file);
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(w, h));
+  const okType = ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type);
+  if (okType && scale === 1 && file.size <= IMAGE_MAX_BYTES) return { blob: file, type: file.type, url };
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  let blob = await canvasBlob(canvas, "image/png");
+  let type = "image/png";
+  if (!blob || blob.size > IMAGE_MAX_BYTES) {
+    blob = await canvasBlob(canvas, "image/jpeg", 0.92);
+    type = "image/jpeg";
+  }
+  return { blob, type, url };
+}
+
+async function recognizeFile(file) {
+  if (app.mode !== "study") setMode("study");
+  if (features.recognize === false) {
+    $("pgnError").textContent = "Reading boards from images is not switched on for this server. " +
+      "Use “Set up a position” to place the pieces by hand.";
+    openEditor({ fen: app.pos ? app.pos.fen : START_FEN, flipped: app.flipped });
+    return;
+  }
+  let data, type, previewUrl = null;
+  try {
+    if (isPdf(file)) {
+      if (file.size > PDF_MAX_BYTES) throw new Error("PDF over 15 MB: export just the pages with the diagram");
+      data = await blobToBase64(file);
+      type = "application/pdf";
+    } else {
+      const prepared = await prepareImage(file);
+      data = await blobToBase64(prepared.blob);
+      type = prepared.type;
+      previewUrl = prepared.url;
+    }
+  } catch (err) {
+    $("pgnError").textContent = `${file.name || "Image"}: ${err.message}`;
+    return;
+  }
+  const token = ++editor.token;
+  openEditor({ fen: "8/8/8/8/8/8/8/8 w - - 0 1", preview: previewUrl, busy: true,
+               name: file.name || "pasted screenshot" });
+  try {
+    const res = await api("/api/recognize", { data, media_type: type });
+    if (token !== editor.token) return;
+    showBoards(res.boards);
+  } catch (err) {
+    if (token !== editor.token) return;
+    editor.busy = false;
+    $("edStatus").innerHTML = `<span class="error">${esc(err.message)}</span> You can still place the pieces by hand.`;
+    renderEditor();
+  }
+}
+
+// ------------------------------------------------------------ position editor
+
+const editor = { squares: {}, turn: "w", castle: "", tool: "K", flipped: false, boards: [],
+                 token: 0, busy: false, label: "", source: "" };
+
+function fenToEditor(fen) {
+  const parts = fen.split(" ");
+  editor.squares = parseFen(fen);
+  editor.turn = parts[1] === "b" ? "b" : "w";
+  editor.castle = parts[2] && parts[2] !== "-" ? parts[2] : "";
+}
+
+// Castling only where king and rook still stand on their squares.
+function possibleCastling() {
+  const sq = editor.squares, out = [];
+  if (sq.e1 === "K") { if (sq.h1 === "R") out.push("K"); if (sq.a1 === "R") out.push("Q"); }
+  if (sq.e8 === "k") { if (sq.h8 === "r") out.push("k"); if (sq.a8 === "r") out.push("q"); }
+  return out;
+}
+
+function editorFen() {
+  const rows = [];
+  for (let r = 8; r >= 1; r--) {
+    let row = "", empty = 0;
+    for (const f of "abcdefgh") {
+      const p = editor.squares[f + r];
+      if (!p) { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      row += p;
+    }
+    rows.push(row + (empty || ""));
+  }
+  const allowed = possibleCastling();
+  const castle = [...editor.castle].filter((c) => allowed.includes(c)).join("") || "-";
+  return `${rows.join("/")} ${editor.turn} ${castle} - 0 1`;
+}
+
+function editorProblems() {
+  const all = Object.entries(editor.squares);
+  const count = (p) => all.filter(([, x]) => x === p).length;
+  const out = [];
+  if (count("K") !== 1) out.push(count("K") ? "White has more than one king" : "White needs a king");
+  if (count("k") !== 1) out.push(count("k") ? "Black has more than one king" : "Black needs a king");
+  if (all.some(([sq, p]) => p.toLowerCase() === "p" && (sq[1] === "1" || sq[1] === "8"))) {
+    out.push("pawns cannot stand on the first or last rank");
+  }
+  if (count("P") > 8 || count("p") > 8) out.push("a side has more than 8 pawns");
+  return out;
+}
+
+function renderEditor() {
+  const board = $("edBoard");
+  board.innerHTML = "";
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const f = editor.flipped ? 7 - x : x;
+      const r = editor.flipped ? y : 7 - y;
+      const sq = "abcdefgh"[f] + (r + 1);
+      const el = document.createElement("div");
+      el.className = "sq " + ((f + r) % 2 ? "light" : "dark");
+      el.dataset.sq = sq;
+      if (x === 0) el.insertAdjacentHTML("beforeend", `<span class="coord rank">${r + 1}</span>`);
+      if (y === 7) el.insertAdjacentHTML("beforeend", `<span class="coord file">${"abcdefgh"[f]}</span>`);
+      const p = editor.squares[sq];
+      if (p) el.insertAdjacentHTML("beforeend",
+        `<span class="piece ${colorOf(p) === "white" ? "w" : "b"}">${GLYPH[p.toLowerCase()]}${TEXT_STYLE}</span>`);
+      board.appendChild(el);
+    }
+  }
+  board.classList.toggle("busy", editor.busy);
+  $("edPalette").innerHTML = PALETTE.map((p) => {
+    const label = p ? `<span class="piece ${colorOf(p) === "white" ? "w" : "b"}">${GLYPH[p.toLowerCase()]}${TEXT_STYLE}</span>` : "⌫";
+    const title = p ? `${colorOf(p) === "white" ? "White" : "Black"} ${{ k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" }[p.toLowerCase()]}` : "Eraser";
+    return `<button class="pal${editor.tool === p ? " active" : ""}" data-p="${p}" title="${title}" aria-label="${title}">${label}</button>`;
+  }).join("");
+  $("edTurn").value = editor.turn;
+  const allowed = possibleCastling();
+  document.querySelectorAll("#editor [data-c]").forEach((box) => {
+    box.disabled = !allowed.includes(box.dataset.c);
+    box.checked = !box.disabled && editor.castle.includes(box.dataset.c);
+  });
+  const problems = editorProblems();
+  $("edWarn").innerHTML = problems.length ? `<span class="error">Fix before analysing: ${esc(problems.join("; "))}.</span>` : "";
+  $("edUse").disabled = editor.busy || problems.length > 0;
+}
+
+function openEditor({ fen, preview = null, busy = false, name = "", flipped = false }) {
+  editor.busy = busy;
+  editor.boards = [];
+  editor.flipped = flipped;
+  editor.source = name;
+  editor.label = name ? `Position from ${name}` : "Set-up position";
+  fenToEditor(fen);
+  const img = $("edPreview");
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  img.hidden = !preview;
+  img.dataset.url = preview || "";
+  if (preview) img.src = preview; else img.removeAttribute("src");
+  $("edBoards").hidden = true;
+  $("editorTitle").textContent = name ? "Check the position" : "Set up a position";
+  $("edStatus").innerHTML = busy
+    ? `<span class="spinner"></span> Reading the board from ${esc(name)}… this takes a few seconds.`
+    : name ? "" : "Pick a piece below, then click squares to place it. Click again (or use ⌫) to remove.";
+  $("editor").hidden = false;
+  document.body.classList.add("modal-open");
+  renderEditor();
+}
+
+function showBoards(boards) {
+  editor.busy = false;
+  editor.boards = boards;
+  const pick = $("edBoards");
+  pick.hidden = boards.length < 2;
+  pick.innerHTML = boards.map((b, i) => `<option value="${i}">${i + 1}. ${esc(b.label)}</option>`).join("");
+  useBoard(0);
+}
+
+function useBoard(i) {
+  const b = editor.boards[i];
+  fenToEditor(b.fen);
+  editor.flipped = !b.white_at_bottom;
+  editor.label = `Position from ${editor.source}` + (editor.boards.length > 1 ? ` (${b.label})` : "");
+  const notes = [];
+  notes.push(b.confidence === "high" ? "Read with high confidence." :
+             `Read with ${b.confidence} confidence: compare it square by square with your image.`);
+  if (!b.side_known) notes.push("The image does not show whose move it is, so check “To move”.");
+  if (b.notes) notes.push(b.notes);
+  if (b.warnings.length) notes.push(`Problems found: ${b.warnings.join("; ")}.`);
+  $("edStatus").innerHTML = `<strong>Check the board against your image</strong> and fix any square before analysing. ` +
+    esc(notes.join(" "));
+  renderEditor();
+}
+
+function closeEditor() {
+  editor.token++;
+  editor.busy = false;
+  $("editor").hidden = true;
+  document.body.classList.remove("modal-open");
+}
+
+async function useEditorPosition() {
+  const fen = editorFen();
+  try {
+    await api("/api/state", { fen, moves: [] });
+  } catch (err) {
+    $("edWarn").innerHTML = `<span class="error">${esc(err.message)}. Check that the side not to move is not in check.</span>`;
+    return;
+  }
+  const flipped = editor.flipped;
+  const note = editor.label;
+  closeEditor();
+  if (app.mode !== "study") setMode("study");
+  stopReview();
+  stopLive();
+  app.games = [];
+  app.currentFileId = null;
+  renderPicker();
+  renderLibrary();
+  app.study = newStudy();
+  app.study.startFen = fen;
+  app.study.note = note;
+  app.flipped = flipped;
+  showStudyPosition();
+}
+
+$("edBoard").addEventListener("click", (e) => {
+  const el = e.target.closest("[data-sq]");
+  if (!el || editor.busy) return;
+  const sq = el.dataset.sq;
+  if (!editor.tool || editor.squares[sq] === editor.tool) delete editor.squares[sq];
+  else editor.squares[sq] = editor.tool;
+  renderEditor();
+});
+$("edBoard").addEventListener("contextmenu", (e) => {
+  const el = e.target.closest("[data-sq]");
+  if (!el || editor.busy) return;
+  e.preventDefault();
+  delete editor.squares[el.dataset.sq];
+  renderEditor();
+});
+$("edPalette").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-p]");
+  if (!b) return;
+  editor.tool = b.dataset.p;
+  renderEditor();
+});
+$("edTurn").onchange = (e) => { editor.turn = e.target.value; renderEditor(); };
+document.querySelectorAll("#editor [data-c]").forEach((box) => {
+  box.onchange = () => {
+    const c = box.dataset.c;
+    editor.castle = box.checked ? editor.castle + c : editor.castle.replace(c, "");
+    renderEditor();
+  };
+});
+$("edBoards").onchange = (e) => useBoard(Number(e.target.value));
+$("edFlip").onclick = () => { editor.flipped = !editor.flipped; renderEditor(); };
+$("edClear").onclick = () => { editor.squares = {}; editor.castle = ""; renderEditor(); };
+$("edStart").onclick = () => { fenToEditor(START_FEN); renderEditor(); };
+$("edUse").onclick = useEditorPosition;
+$("edCancel").onclick = closeEditor;
+$("edClose").onclick = closeEditor;
+$("editor").addEventListener("click", (e) => { if (e.target.id === "editor") closeEditor(); });
+$("setupBtn").onclick = () => {
+  // Start from the position on the board, so it is easy to tweak.
+  openEditor({ fen: app.pos ? app.pos.fen : START_FEN, flipped: app.flipped });
+};
+
+// Paste a screenshot (on a Mac, ⌘⇧⌃4 copies a screenshot to the clipboard).
+window.addEventListener("paste", (e) => {
+  const t = e.target;
+  if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "file"))) return;
+  const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.kind === "file" && i.type.startsWith("image/"));
+  if (!item) return;
+  e.preventDefault();
+  const file = item.getAsFile();
+  if (file) recognizeFile(file);
+});
+
+apiGet("/api/features").then((f) => {
+  features.recognize = !!f.recognize;
+  if (!f.recognize) $("imageNote").textContent = "Reading screenshots is off on this server.";
+}).catch(() => {});
 
 // ---------------------------------------------------------------- start
 

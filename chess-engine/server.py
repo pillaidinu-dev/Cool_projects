@@ -12,6 +12,8 @@ moves played, so repetition and fifty-move draws are judged on the whole game.
     GET  /api/lichess/tour?id=                    -> a broadcast's rounds
     GET  /api/lichess/round?id=                   -> a round's games (cached ~8 s)
     GET  /api/lichess/resolve?url=                -> a lichess.org/broadcast link's ids
+    GET  /api/features                            -> which optional features are switched on
+    POST /api/recognize {data, media_type}        -> board positions read from an image or PDF
 """
 
 import json
@@ -29,16 +31,19 @@ import chess.pgn
 from engine import MAX_LEVEL, SKILLS, Engine
 from lichess import LichessClient, LichessError, NotFound
 from pgnparse import PgnError, parse_pgn
+from recognize import Recognizer, RecognizeError
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_MOVES = 1000
 MAX_BODY = 64 * 1024
 MAX_PGN_BODY = 4 * 1024 * 1024
+MAX_IMAGE_BODY = 21 * 1024 * 1024   # a 15 MB PDF, base64-encoded
 MAX_ANALYSIS_TIME = 5.0
 WORKERS = int(os.environ.get("ENGINE_WORKERS", "2"))
 
 ENGINE = Engine(workers=WORKERS)
 LICHESS = LichessClient()
+RECOGNIZER = Recognizer()
 # Searches are CPU-bound; beyond the worker count, requests wait their turn.
 SEARCH_SLOTS = threading.BoundedSemaphore(WORKERS)
 
@@ -131,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._lichess(path, urllib.parse.parse_qs(query))
         if path == "/api/health":
             return self._send(200, {"ok": True})
+        if path == "/api/features":
+            return self._send(200, {"recognize": RECOGNIZER.enabled})
         if path == "/api/levels":
             return self._send(200, {"levels": [{"level": s.level, "elo": s.elo} for s in SKILLS.values()]})
         if path == "/":
@@ -164,12 +171,14 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            limit = MAX_PGN_BODY if path == "/api/pgn" else MAX_BODY
+            limit = {"/api/pgn": MAX_PGN_BODY, "/api/recognize": MAX_IMAGE_BODY}.get(path, MAX_BODY)
             if length > limit:
                 raise BadRequest("request too large")
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
                 raise BadRequest("JSON object expected")
+            if path == "/api/recognize":
+                return self._recognize(payload)
             if path == "/api/pgn":
                 text = payload.get("pgn")
                 if not isinstance(text, str) or not text.strip():
@@ -216,6 +225,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except json.JSONDecodeError:
             return self._send(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+
+
+    def _client_id(self):
+        # Render (and most hosts) put the caller's address first in X-Forwarded-For.
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return fwd.split(",")[0].strip() or self.client_address[0]
+
+    def _recognize(self, payload):
+        try:
+            boards = RECOGNIZER.recognize(payload.get("data"), payload.get("media_type"), self._client_id())
+        except RecognizeError as exc:
+            return self._send(exc.status, {"error": str(exc)})
+        return self._send(200, {"boards": boards})
 
 
 def make_server(host="0.0.0.0", port=None):

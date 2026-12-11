@@ -241,66 +241,66 @@ export async function buildSeasonLeaders(games, fetchSummary) {
 // scored" convention as buildSeasonLeaders' touchdowns leaderboard.
 export async function buildTouchdownStreaks(games, fetchSummary, windowSize = 6) {
   const errors = [];
+  const byPlayer = new Map(); // "team|name" -> { name, team, position, entries: [{ index, td }] }
 
-  // Fetch concurrently but keep results indexed by each game's original
-  // position, so the per-player walk below can replay them in the
-  // chronological order `games` was given, regardless of which summary
-  // happened to resolve first.
-  const summaries = await Promise.all(
-    games.map(async (game) => {
+  // Same fan-out as buildSeasonLeaders/buildFantasyLeaders: each game's
+  // summary is processed and dropped as soon as it resolves, never held
+  // alongside every other game's (a season's worth of full box scores --
+  // every stat category, every scoring play -- sitting in memory at once
+  // is enough to blow a small instance's memory limit). `index` -- each
+  // game's position in the original `games` array -- rides along on every
+  // entry instead, so the tail-of-history slice below can still recover
+  // chronological order without needing the games to have resolved in it.
+  await Promise.all(
+    games.map(async (game, index) => {
+      let summary;
       try {
-        return await fetchSummary(game.id);
+        summary = await fetchSummary(game.id);
       } catch (err) {
         errors.push({ game: game.name, error: err.message });
-        return null;
+        return;
+      }
+
+      // A player can show up under both rushing and receiving in the same
+      // game (a back with a receiving score too) -- combine them into one
+      // per-game total before recording this game's entry.
+      const thisGame = new Map(); // key -> { name, team, position, td }
+      for (const teamBlock of summary?.boxscore?.players || []) {
+        const teamAbbr = teamBlock.team?.abbreviation;
+        for (const category of teamBlock.statistics || []) {
+          if (category.name !== 'rushing' && category.name !== 'receiving') continue;
+          const labels = category.labels || [];
+          for (const entry of category.athletes || []) {
+            const name = entry.athlete?.displayName;
+            if (!name) continue;
+            const position = entry.athlete?.position?.abbreviation;
+            const td = toNumber(statFor(labels, entry.stats || [], ['TD']));
+            const key = `${teamAbbr}|${name}`;
+            const existing = thisGame.get(key);
+            if (existing) {
+              existing.td += td;
+            } else {
+              thisGame.set(key, { name, team: teamAbbr, position, td });
+            }
+          }
+        }
+      }
+
+      for (const [key, { name, team, position, td }] of thisGame) {
+        let player = byPlayer.get(key);
+        if (!player) {
+          player = { name, team, position, entries: [] };
+          byPlayer.set(key, player);
+        }
+        player.entries.push({ index, td });
       }
     }),
   );
 
-  const byPlayer = new Map(); // "team|name" -> { name, team, position, perGame: [td, td, ...] }
-
-  games.forEach((game, i) => {
-    const summary = summaries[i];
-    if (!summary) return;
-
-    // A player can show up under both rushing and receiving in the same
-    // game (a back with a receiving score too) -- combine them into one
-    // per-game total before pushing onto their history.
-    const thisGame = new Map(); // key -> { name, team, position, td }
-    for (const teamBlock of summary?.boxscore?.players || []) {
-      const teamAbbr = teamBlock.team?.abbreviation;
-      for (const category of teamBlock.statistics || []) {
-        if (category.name !== 'rushing' && category.name !== 'receiving') continue;
-        const labels = category.labels || [];
-        for (const entry of category.athletes || []) {
-          const name = entry.athlete?.displayName;
-          if (!name) continue;
-          const position = entry.athlete?.position?.abbreviation;
-          const td = toNumber(statFor(labels, entry.stats || [], ['TD']));
-          const key = `${teamAbbr}|${name}`;
-          const existing = thisGame.get(key);
-          if (existing) {
-            existing.td += td;
-          } else {
-            thisGame.set(key, { name, team: teamAbbr, position, td });
-          }
-        }
-      }
-    }
-
-    for (const [key, { name, team, position, td }] of thisGame) {
-      let player = byPlayer.get(key);
-      if (!player) {
-        player = { name, team, position, perGame: [] };
-        byPlayer.set(key, player);
-      }
-      player.perGame.push(td);
-    }
-  });
-
   const rows = [...byPlayer.values()]
     .map((p) => {
-      const recent = p.perGame.slice(-windowSize);
+      p.entries.sort((a, b) => a.index - b.index);
+      const recent = p.entries.slice(-windowSize).map((e) => e.td);
       return {
         name: p.name,
         team: p.team,

@@ -20,6 +20,13 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
   clicking moves, with the engine's eval and best-move arrow at every position. Play your own
   moves from any position to explore a side line, then jump back to the game. **Study this
   game** opens a game you just played against Gambit on the board.
+- **Live tournaments from Lichess.** Browse Lichess's official broadcasts (live rounds come first)
+  or paste any `lichess.org/broadcast` link: a tournament, round or single game. Pick a round
+  and a game, and the board follows it live. It checks for new moves every 15 seconds, with
+  players' clocks, and if you are on the latest move it moves along with the game. If you are
+  studying an earlier position or your own side line, it leaves you there and says how many new
+  moves arrived. Review works on live games too; **Update review** analyzes only the new moves.
+  Note that many broadcasts are shown with a delay of up to 15 minutes, set by the organizers.
 - **Game review.** The engine checks every move and marks inaccuracies (?!), mistakes (?) and
   blunders (??) by how much they cut the mover's winning chances (Lichess's formula and
   thresholds). You also get an evaluation graph (click it to jump), each player's average
@@ -87,6 +94,10 @@ moves so far in UCI notation (for example `e2e4`).
 - `POST /api/pgn` `{pgn}` returns every game in a PGN (up to 500 games, 4 MB): headers, start
   FEN and main-line moves. Side lines and comments are skipped, and a game stops at its first
   illegal move with an `error` explaining why.
+- `GET /api/lichess/broadcasts`, `GET /api/lichess/tour?id=`, `GET /api/lichess/round?id=` and
+  `GET /api/lichess/resolve?url=` wrap Lichess's public broadcast API. The server caches the
+  answers (rounds for 8 s), so many viewers of one round cost Lichess about one request every
+  8 seconds. If Lichess rate-limits it, the server waits a minute and serves the last copy.
 - `GET /api/health`
 
 Evals are from White's point of view: `{"cp": 35}`, `{"mate": 3}` (White mates in 3), or
@@ -102,6 +113,8 @@ engine/
   tablebase.py  Syzygy + Lichess tablebase probing
   engine.py     book -> tablebase -> search, and skill levels
 server.py       HTTP server (standard library only)
+pgnparse.py     PGN -> games (moves, SAN, clocks)
+lichess.py      Lichess broadcast client with caching and back-off
 static/         web board (plain HTML/CSS/JS, no build step)
 tests/
 ```

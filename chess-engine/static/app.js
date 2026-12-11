@@ -13,6 +13,7 @@ const MARK_NAME = { inaccuracy: "an inaccuracy", mistake: "a mistake", blunder: 
 const MARK_COLOR = { inaccuracy: "#e6c34a", mistake: "#f0913a", blunder: "#ef5350" };
 const LIVE_ANALYSIS_TIME = 1.0;
 const MAX_PGN_FILE = 4 * 1024 * 1024;
+const LIVE_POLL_MS = 15000;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -38,6 +39,8 @@ const app = {
   study: null,
   cache: new Map(),     // line -> {time, analysis}
   analyzeTimer: null,
+  live: null,           // the Lichess broadcast round being followed
+  livePoll: null,
 };
 
 // ---------------------------------------------------------------- server
@@ -48,6 +51,13 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function apiGet(path) {
+  const res = await fetch(path);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -356,7 +366,8 @@ function renderControls() {
   $("navNext").disabled = atEnd;
   $("navLast").disabled = !v && s.ply >= s.mainline.length;
   const running = s.review && s.review.running;
-  $("reviewBtn").textContent = running ? "Stop" : s.review ? "Review again" : "Review game";
+  const stale = s.review && s.review.done < s.mainline.length + 1;
+  $("reviewBtn").textContent = running ? "Stop" : stale ? "Update review" : s.review ? "Review again" : "Review game";
   $("reviewBtn").disabled = !running && s.mainline.length === 0;
   $("reviewTime").disabled = !!running;
 }
@@ -463,6 +474,10 @@ function newStudy(game) {
     variation: null,       // {base, moves, sans, idx}: your own line branching off at ply `base`
     review: null,
     error: game ? game.error : null,
+    id: game ? game.id : null,
+    clocks: game && game.clocks ? [...game.clocks] : [],
+    live: false,           // true while this game comes from a Lichess round being followed
+    newMoves: 0,           // moves that arrived while you were looking elsewhere
   };
 }
 
@@ -474,6 +489,7 @@ function studyLine() {
 
 async function showStudyPosition() {
   const s = app.study;
+  if (!s.variation && s.ply === s.mainline.length) s.newMoves = 0;
   app.token++;
   clearTimeout(app.analyzeTimer);
   app.startFen = s.startFen;
@@ -590,6 +606,13 @@ function renderGameHeader() {
     html = `<div class="players">${side(h.White, h.WhiteElo)} – ${side(h.Black, h.BlackElo)}</div>` +
       (meta ? `<div class="meta">${meta}</div>` : "");
   }
+  const wc = clockAt(s, true), bc = clockAt(s, false);
+  if (wc !== null || bc !== null) {
+    html += `<div class="clocks"><span class="meta">Clocks</span> White ${fmtClock(wc)} · Black ${fmtClock(bc)}</div>`;
+  }
+  if (s.newMoves) {
+    html += `<div class="new-move">${s.newMoves} new move${s.newMoves > 1 ? "s" : ""}. Press ⏭ to catch up.</div>`;
+  }
   if (s.error) html += `<div class="error">PGN problem: ${esc(s.error)}. Moves after it were skipped.</div>`;
   $("gameHeader").innerHTML = html;
 }
@@ -602,15 +625,42 @@ function renderPicker() {
     const h = g.headers;
     const opt = document.createElement("option");
     opt.value = i;
-    const round = h.Round ? ` · R${h.Round}` : "";
-    opt.textContent = `${i + 1}. ${h.White || "?"} – ${h.Black || "?"} ${h.Result || ""}${round}`;
+    const round = h.Round && !app.live ? ` · R${h.Round}` : "";
+    const state = g.live
+      ? ` · live, move ${moveNumber(Math.max(0, g.moves.length - 1), g.fen).num}`
+      : ` ${h.Result && h.Result !== "*" ? h.Result.replace("1/2-1/2", "½-½") : g.moves.length ? "" : "· not started"}`;
+    opt.textContent = `${i + 1}. ${h.White || "?"} – ${h.Black || "?"}${state}${round}`;
     picker.appendChild(opt);
   });
+  const cur = app.study ? app.games.findIndex((g) => g.id === app.study.id) : -1;
+  if (cur >= 0) picker.value = cur;
+}
+
+function clockAt(s, white) {
+  // The clock shown after this side's latest move at the current position.
+  if (!s.clocks.length) return null;
+  const ply = s.variation ? s.variation.base : s.ply;
+  for (let i = Math.min(ply, s.clocks.length) - 1; i >= 0; i--) {
+    if (moveNumber(i, s.startFen).white === white && s.clocks[i] !== null) return s.clocks[i];
+  }
+  return null;
+}
+
+function fmtClock(sec) {
+  if (sec === null || sec === undefined) return "–";
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return (h ? `${h}:` : "") + `${mm}:${String(x).padStart(2, "0")}`;
 }
 
 function openGame(i) {
   stopReview();
-  app.study = newStudy(app.games[i]);
+  const g = app.games[i];
+  app.study = newStudy(g);
+  if (app.live) {
+    app.study.live = true;
+    if (g.live) app.study.ply = g.moves.length;   // a game in progress: jump to the latest move
+  }
   $("gamePicker").value = i;
   app.flipped = false;
   showStudyPosition();
@@ -620,6 +670,7 @@ async function loadPgnText(text) {
   $("pgnError").textContent = "";
   try {
     const data = await api("/api/pgn", { pgn: text });
+    stopLive();
     app.games = data.games;
     renderPicker();
     $("loadBox").open = false;
@@ -627,6 +678,201 @@ async function loadPgnText(text) {
   } catch (err) {
     $("pgnError").textContent = err.message;
   }
+}
+
+// ------------------------------------------------- live Lichess broadcasts
+
+function fmtWhen(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function stopLive() {
+  clearTimeout(app.livePoll);
+  app.live = null;
+  $("liveBrowser").hidden = true;
+  renderLiveStatus();
+}
+
+function renderLiveStatus() {
+  const el = $("liveStatus");
+  const live = app.live;
+  el.className = "live-status";
+  if (!live) { el.textContent = ""; return; }
+  if (live.error) {
+    el.textContent = `⚠ ${live.error}, retrying`;
+  } else if (!app.games.length) {
+    el.textContent = "Waiting for games";
+  } else if (live.finished) {
+    el.textContent = "Round finished";
+  } else {
+    const ago = Math.max(0, Math.round((Date.now() - live.fetchedAt) / 1000));
+    el.textContent = `● LIVE · ${ago < 5 ? "just updated" : `updated ${ago}s ago`}`;
+    el.classList.add("on");
+  }
+}
+
+async function browseBroadcasts() {
+  $("liveError").textContent = "";
+  $("liveBrowse").disabled = true;
+  try {
+    const d = await apiGet("/api/lichess/broadcasts");
+    const picker = $("tourPicker");
+    picker.innerHTML = `<option value="">Choose a tournament…</option>`;
+    for (const b of d.broadcasts) {
+      const opt = document.createElement("option");
+      opt.value = b.tour.id;
+      const r = b.round;
+      const when = r.ongoing ? "" : r.finished ? "" : r.startsAt ? ` (${fmtWhen(r.startsAt)})` : "";
+      opt.textContent = `${r.ongoing ? "● LIVE · " : ""}${b.tour.name} — ${r.name || ""}${when}`;
+      picker.appendChild(opt);
+    }
+    $("liveBrowser").hidden = false;
+    $("roundPicker").hidden = true;
+  } catch (err) {
+    $("liveError").textContent = err.message;
+  } finally {
+    $("liveBrowse").disabled = false;
+  }
+}
+
+async function openTour(tourId, roundId = null, gameId = null) {
+  $("liveError").textContent = "";
+  try {
+    const d = await apiGet(`/api/lichess/tour?id=${encodeURIComponent(tourId)}`);
+    stopLive();
+    app.live = { tourId, tour: d.tour, rounds: d.rounds, roundId: null, finished: false, fetchedAt: 0, error: null };
+    const tp = $("tourPicker");
+    if (![...tp.options].some((o) => o.value === tourId)) {
+      tp.insertAdjacentHTML("beforeend", `<option value="${esc(tourId)}">${esc(d.tour.name || tourId)}</option>`);
+    }
+    tp.value = tourId;
+    const rp = $("roundPicker");
+    rp.innerHTML = "";
+    for (const r of d.rounds) {
+      const opt = document.createElement("option");
+      opt.value = r.id;
+      const tail = r.ongoing ? " · live" : r.finished ? " · finished" : r.startsAt ? ` · ${fmtWhen(r.startsAt)}` : "";
+      opt.textContent = `${r.ongoing ? "● " : ""}${r.name}${tail}`;
+      rp.appendChild(opt);
+    }
+    rp.hidden = false;
+    $("liveBrowser").hidden = false;
+    await openRound(roundId || d.defaultRoundId, gameId);
+  } catch (err) {
+    $("liveError").textContent = err.message;
+  }
+}
+
+async function openRound(roundId, gameId = null) {
+  if (!roundId || !app.live) return;
+  $("liveError").textContent = "";
+  stopReview();
+  $("roundPicker").value = roundId;
+  try {
+    const d = await apiGet(`/api/lichess/round?id=${encodeURIComponent(roundId)}`);
+    const live = app.live;
+    if (!live) return;
+    Object.assign(live, { roundId, finished: d.finished, fetchedAt: Date.now(), error: null });
+    app.games = d.games;
+    renderPicker();
+    if (d.games.length) {
+      let idx = d.games.findIndex((g) => g.id === gameId);
+      if (idx < 0) idx = d.games.findIndex((g) => g.live);
+      openGame(Math.max(0, idx));
+    } else {
+      const round = live.rounds.find((r) => r.id === roundId) || {};
+      app.study = newStudy();
+      app.study.editable = false;
+      app.study.live = true;
+      app.study.headers = { Event: live.tour.name, Round: round.name,
+                            Date: round.startsAt ? `starts ${fmtWhen(round.startsAt)}` : undefined };
+      showStudyPosition();
+    }
+  } catch (err) {
+    $("liveError").textContent = err.message;
+  }
+  renderLiveStatus();
+  schedulePoll();
+}
+
+function schedulePoll() {
+  clearTimeout(app.livePoll);
+  if (!app.live || app.live.finished) return;
+  app.livePoll = setTimeout(pollLive, LIVE_POLL_MS);
+}
+
+async function pollLive() {
+  const live = app.live;
+  if (!live) return;
+  if (app.mode !== "study" || document.hidden) { schedulePoll(); return; }
+  const roundId = live.roundId;
+  try {
+    const d = await apiGet(`/api/lichess/round?id=${encodeURIComponent(roundId)}`);
+    if (app.live !== live || live.roundId !== roundId) return;
+    Object.assign(live, { finished: d.finished, fetchedAt: Date.now(), error: null });
+    mergeRound(d.games);
+  } catch (err) {
+    if (app.live === live) live.error = err.message;
+  }
+  renderLiveStatus();
+  schedulePoll();
+}
+
+function mergeRound(games) {
+  const s = app.study;
+  app.games = games;
+  if (!s.live) { renderPicker(); return; }
+  const g = games.find((x) => x.id === s.id);
+  if (!g) {
+    renderPicker();
+    if (!s.id && games.length) {            // the round has just started
+      const idx = games.findIndex((x) => x.live);
+      openGame(Math.max(0, idx));
+    }
+    return;
+  }
+  updateLiveGame(s, g);
+  renderPicker();
+}
+
+function updateLiveGame(s, g) {
+  const old = s.mainline;
+  const appended = g.moves.length >= old.length && old.every((m, i) => m === g.moves[i]);
+  s.headers = g.headers;
+  s.clocks = g.clocks ? [...g.clocks] : [];
+  if (appended) {
+    const added = g.moves.length - old.length;
+    const following = !s.variation && s.ply === old.length;
+    s.mainline = [...g.moves];
+    s.mainSan = [...g.san];
+    if (s.review) {
+      for (let k = 0; k < added; k++) {
+        s.review.results.push(null);
+        s.review.marks.push(null);
+        s.review.cpLoss.push(null);
+      }
+    }
+    if (added && following) {
+      s.ply = s.mainline.length;            // you were at the latest move: follow the game
+      showStudyPosition();
+      return;
+    }
+    s.newMoves += added;
+    renderGameHeader();
+    renderMoves();
+    renderControls();
+    if (s.review) renderReview();
+    return;
+  }
+  // Lichess corrected the game (a mistyped move was fixed): take its version.
+  stopReview();
+  s.review = null;
+  s.mainline = [...g.moves];
+  s.mainSan = [...g.san];
+  s.ply = Math.min(s.ply, s.mainline.length);
+  if (s.variation && s.variation.base > s.mainline.length) s.variation = null;
+  showStudyPosition();
 }
 
 // ----------------------------------------------------------- game review
@@ -1013,6 +1259,7 @@ $("studyThis").onclick = () => {
     ply: app.moves.length,
     error: null,
   });
+  stopLive();
   app.games = [];
   renderPicker();
   app.studyFlipped = app.flipped;
@@ -1037,6 +1284,25 @@ $("engineOn").onchange = () => scheduleAnalysis();
 $("reviewBtn").onclick = runReview;
 $("gamePicker").onchange = (e) => openGame(Number(e.target.value));
 $("loadPgn").onclick = () => loadPgnText($("pgnInput").value);
+$("liveBrowse").onclick = browseBroadcasts;
+$("tourPicker").onchange = (e) => { if (e.target.value) openTour(e.target.value); };
+$("roundPicker").onchange = (e) => openRound(e.target.value);
+$("liveOpen").onclick = async () => {
+  const url = $("liveUrl").value.trim();
+  if (!url) return;
+  $("liveError").textContent = "";
+  try {
+    const r = await apiGet(`/api/lichess/resolve?url=${encodeURIComponent(url)}`);
+    await openTour(r.tourId, r.roundId, r.gameId);
+  } catch (err) {
+    $("liveError").textContent = err.message;
+  }
+};
+$("liveUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") $("liveOpen").click(); });
+setInterval(renderLiveStatus, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && app.live && !app.live.finished) pollLive();
+});
 
 $("pgnFile").onchange = (e) => {
   const file = e.target.files[0];
@@ -1114,6 +1380,7 @@ $("loadFen").onclick = async () => {
   }
   if (app.mode === "study") {
     stopReview();
+    stopLive();
     app.study = newStudy();
     app.study.startFen = fen;
     showStudyPosition();

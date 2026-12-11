@@ -72,6 +72,23 @@
       <!-- Study -->
       <div id="studyPanel" class="stack" hidden>
         <div class="card">
+          <div class="row card-title-row">
+            <div class="card-title">Live tournaments</div>
+            <span class="live-status" id="liveStatus"></span>
+          </div>
+          <button id="liveBrowse" class="wide">Browse Lichess broadcasts</button>
+          <div id="liveBrowser" hidden>
+            <select id="tourPicker" class="wide" aria-label="Tournament"></select>
+            <select id="roundPicker" class="wide" aria-label="Round"></select>
+          </div>
+          <div class="row gap">
+            <input id="liveUrl" placeholder="…or paste a lichess.org/broadcast link" spellcheck="false">
+            <button id="liveOpen">Open</button>
+          </div>
+          <div class="error" id="liveError"></div>
+        </div>
+
+        <div class="card">
           <div class="card-title">Game</div>
           <div class="game-header" id="gameHeader"></div>
           <select id="gamePicker" class="wide" hidden></select>

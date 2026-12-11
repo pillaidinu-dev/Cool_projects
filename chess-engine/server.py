@@ -8,14 +8,17 @@ moves played, so repetition and fifty-move draws are judged on the whole game.
     POST /api/move     {fen?, moves[], level}     -> engine move + new state
     POST /api/analyze  {fen?, moves[], time?}     -> eval, best move, principal variation
     POST /api/pgn      {pgn}                      -> the games in a PGN, ready to study
+    GET  /api/lichess/broadcasts                  -> live and upcoming Lichess broadcasts
+    GET  /api/lichess/tour?id=                    -> a broadcast's rounds
+    GET  /api/lichess/round?id=                   -> a round's games (cached ~8 s)
+    GET  /api/lichess/resolve?url=                -> a lichess.org/broadcast link's ids
 """
 
-import io
 import json
-import logging
 import mimetypes
 import os
 import threading
+import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,21 +27,18 @@ import chess
 import chess.pgn
 
 from engine import MAX_LEVEL, SKILLS, Engine
-
-# python-chess logs every PGN error; we report them to the user instead.
-logging.getLogger("chess.pgn").setLevel(logging.CRITICAL)
+from lichess import LichessClient, LichessError, NotFound
+from pgnparse import PgnError, parse_pgn
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_MOVES = 1000
 MAX_BODY = 64 * 1024
 MAX_PGN_BODY = 4 * 1024 * 1024
-MAX_PGN_GAMES = 500
-PGN_HEADERS = ("Event", "Site", "Date", "Round", "White", "Black", "Result",
-               "WhiteElo", "BlackElo", "ECO", "Opening", "TimeControl")
 MAX_ANALYSIS_TIME = 5.0
 WORKERS = int(os.environ.get("ENGINE_WORKERS", "2"))
 
 ENGINE = Engine(workers=WORKERS)
+LICHESS = LichessClient()
 # Searches are CPU-bound; beyond the worker count, requests wait their turn.
 SEARCH_SLOTS = threading.BoundedSemaphore(WORKERS)
 
@@ -108,49 +108,6 @@ def state_of(board, start_fen):
     }
 
 
-def parse_pgn(text):
-    """Every game in a PGN text: headers, start FEN and mainline moves (UCI and SAN)."""
-    games = []
-    first_error = None
-    stream = io.StringIO(text)
-    while len(games) < MAX_PGN_GAMES:
-        try:
-            game = chess.pgn.read_game(stream)
-        except (ValueError, KeyError) as exc:
-            raise BadRequest(f"could not read PGN: {exc}") from None
-        if game is None:
-            break
-        headers = {k: game.headers.get(k) for k in PGN_HEADERS if game.headers.get(k) not in (None, "", "?", "????.??.??")}
-        variant = game.headers.get("Variant", "Standard").lower()
-        if variant not in ("standard", "chess", "from position"):
-            games.append({"headers": headers, "error": f"unsupported variant: {game.headers.get('Variant')}",
-                          "fen": chess.STARTING_FEN, "moves": [], "san": []})
-            continue
-        try:
-            board = game.board()
-        except ValueError as exc:
-            games.append({"headers": headers, "error": f"bad FEN header: {exc}",
-                          "fen": chess.STARTING_FEN, "moves": [], "san": []})
-            continue
-        start_fen = board.fen()
-        moves, sans = [], []
-        for move in game.mainline_moves():
-            if not board.is_legal(move):
-                break
-            sans.append(board.san(move))
-            moves.append(move.uci())
-            board.push(move)
-        error = "; ".join(str(e).split(" while parsing")[0] for e in game.errors[:3]) or None
-        if not moves and not any(k != "Result" for k in headers):
-            first_error = first_error or error
-            continue                      # not a game: stray text, or a bare error
-        games.append({"headers": headers, "fen": start_fen, "moves": moves, "san": sans, "error": error})
-    if not games:
-        detail = f" ({first_error})" if first_error else ""
-        raise BadRequest(f"no games found in that PGN{detail}")
-    return games
-
-
 class Handler(BaseHTTPRequestHandler):
     server_version = "Gambit/1.0"
 
@@ -169,7 +126,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
+        if path.startswith("/api/lichess/"):
+            return self._lichess(path, urllib.parse.parse_qs(query))
         if path == "/api/health":
             return self._send(200, {"ok": True})
         if path == "/api/levels":
@@ -183,6 +142,23 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype == "application/javascript":
             ctype += "; charset=utf-8"
         return self._send(200, target.read_bytes(), ctype)
+
+    def _lichess(self, path, qs):
+        arg = lambda name: (qs.get(name) or [""])[0]
+        try:
+            if path == "/api/lichess/broadcasts":
+                return self._send(200, {"broadcasts": LICHESS.broadcasts()})
+            if path == "/api/lichess/tour":
+                return self._send(200, LICHESS.tour(arg("id")))
+            if path == "/api/lichess/round":
+                return self._send(200, LICHESS.round_games(arg("id")))
+            if path == "/api/lichess/resolve":
+                return self._send(200, LICHESS.resolve(arg("url")))
+            return self._send(404, {"error": "not found"})
+        except NotFound as exc:
+            return self._send(404, {"error": str(exc)})
+        except (LichessError, PgnError) as exc:
+            return self._send(502, {"error": str(exc)})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
@@ -198,7 +174,10 @@ class Handler(BaseHTTPRequestHandler):
                 text = payload.get("pgn")
                 if not isinstance(text, str) or not text.strip():
                     raise BadRequest("paste a PGN first")
-                return self._send(200, {"games": parse_pgn(text)})
+                try:
+                    return self._send(200, {"games": parse_pgn(text)})
+                except PgnError as exc:
+                    raise BadRequest(str(exc)) from None
             start_fen = payload.get("fen") or chess.STARTING_FEN
             board = build_board(payload)
 

@@ -194,7 +194,7 @@ button, select, input:not([type]) {
   border-radius: 6px;
   padding: 6px 12px;
 }
-button { cursor: pointer; }
+button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { background: #343a47; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; margin-left: auto; }
@@ -209,7 +209,7 @@ select { margin-left: 6px; }
 .badge.book { background: #3b4f2c; color: #c7e6a8; }
 .badge.tablebase { background: #4a2f55; color: #e3bff0; }
 .badge.search { background: #253a5c; color: #b8d0ff; }
-.pv { margin-top: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+.pv { white-space: pre-line; margin-top: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
 
 .moves {
   list-style: none;
@@ -322,3 +322,13 @@ textarea {
 .variation .vm { cursor: pointer; padding: 0 3px; border-radius: 3px; }
 .variation .vm:hover { background: #2f3540; }
 .variation .vm.current { background: #4a3f26; }
+
+/* ---------- live broadcasts ---------- */
+
+.live-status { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.live-status.on { color: #ff6b6b; font-weight: 600; }
+.live-status.on::first-letter { animation: blink 1.4s infinite; }
+#liveBrowser[hidden] { display: none; }
+.clocks { margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.clocks .meta { font-family: system-ui, sans-serif; }
+.new-move { color: #ffd48a; font-size: 0.82rem; margin-top: 4px; }

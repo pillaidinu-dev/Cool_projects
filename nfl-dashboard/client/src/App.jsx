@@ -6,6 +6,7 @@ import {
   fetchFantasyLeaders,
   fetchSeasonFantasyLeaders,
   fetchPredictions,
+  fetchTouchdownStreaks,
 } from './api.js';
 import ScoreboardCard from './components/ScoreboardCard.jsx';
 import LeadersTable from './components/LeadersTable.jsx';
@@ -13,10 +14,12 @@ import TouchdownFeed from './components/TouchdownFeed.jsx';
 import TouchdownScorers from './components/TouchdownScorers.jsx';
 import ProjectionChart from './components/ProjectionChart.jsx';
 import TouchdownProbability from './components/TouchdownProbability.jsx';
+import TouchdownStreaks from './components/TouchdownStreaks.jsx';
 
 const TABS = [
   { key: 'scoreboard', label: 'Scoreboard & Leaders' },
   { key: 'touchdowns', label: 'Touchdowns' },
+  { key: 'streaks', label: 'Hot Scorers' },
   { key: 'projections', label: 'Projections' },
 ];
 
@@ -97,6 +100,9 @@ export default function App() {
   const [seasonError, setSeasonError] = useState(null);
   const [fantasy, setFantasy] = useState(EMPTY_FANTASY);
   const [seasonFantasy, setSeasonFantasy] = useState(EMPTY_FANTASY);
+  const [streaks, setStreaks] = useState(null);
+  const [streaksLoading, setStreaksLoading] = useState(false);
+  const [streaksError, setStreaksError] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -149,6 +155,28 @@ export default function App() {
     const id = setInterval(refreshSeason, SEASON_REFRESH_MS);
     return () => clearInterval(id);
   }, [tab, leaderRange, refreshSeason]);
+
+  const refreshStreaks = useCallback(async () => {
+    setStreaksLoading(true);
+    try {
+      const data = await fetchTouchdownStreaks();
+      setStreaks(data);
+      setStreaksError(null);
+    } catch (err) {
+      setStreaksError(err.message);
+    } finally {
+      setStreaksLoading(false);
+    }
+  }, []);
+
+  // Same every-week box-score walk as the season leaders above, so it gets
+  // the same treatment: only poll while the Hot Scorers tab is open.
+  useEffect(() => {
+    if (tab !== 'streaks') return undefined;
+    refreshStreaks();
+    const id = setInterval(refreshStreaks, SEASON_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [tab, refreshStreaks]);
 
   const activeLeaders = leaderRange === 'season' ? seasonLeaders : leaders;
   const activeFantasy = leaderRange === 'season' ? seasonFantasy : fantasy;
@@ -278,6 +306,27 @@ export default function App() {
           <section className="grid gap-6 lg:grid-cols-2 items-start">
             <TouchdownScorers touchdowns={leaders.touchdowns} />
             <TouchdownFeed touchdowns={leaders.touchdowns} />
+          </section>
+        )}
+
+        {tab === 'streaks' && (
+          <section className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">Hot Scorers</h2>
+              <p className="text-xs text-slate-500">
+                Who's finding the end zone most often lately — ranked by touchdowns scored (rushing +
+                receiving) across each player's last 6 games with a recorded carry or catch.
+              </p>
+            </div>
+            {streaksLoading && !streaks && <p className="text-slate-500 text-sm">Loading…</p>}
+            {streaksError && <p className="text-rose-400 text-sm">{streaksError}</p>}
+            {streaks && (
+              <TouchdownStreaks
+                streaks={streaks.streaks}
+                windowSize={streaks.windowSize}
+                meta={{ season: streaks.season, throughWeek: streaks.throughWeek }}
+              />
+            )}
           </section>
         )}
 

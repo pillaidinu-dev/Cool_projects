@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getWeekScoreboard, getEventSummary, getSeasonEvents, currentSlateDay } from '../espn.js';
-import { buildLeaders, buildSeasonLeaders } from '../stats.js';
+import { buildLeaders, buildSeasonLeaders, buildTouchdownStreaks } from '../stats.js';
 
 const router = Router();
 
@@ -22,6 +22,16 @@ router.get('/season', async (req, res, next) => {
     const { year, currentWeek, events } = await getSeasonEvents();
     const leaders = await buildSeasonLeaders(events, getEventSummary);
     res.json({ ...leaders, season: year, throughWeek: currentWeek });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/streaks', async (req, res, next) => {
+  try {
+    const { year, currentWeek, events } = await getSeasonEvents();
+    const streaks = await buildTouchdownStreaks(events, getEventSummary);
+    res.json({ ...streaks, season: year, throughWeek: currentWeek });
   } catch (err) {
     next(err);
   }

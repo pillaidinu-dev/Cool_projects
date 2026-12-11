@@ -19,6 +19,10 @@ export function fetchSeasonLeaders() {
   return getJson('/api/leaders/season');
 }
 
+export function fetchTouchdownStreaks() {
+  return getJson('/api/leaders/streaks');
+}
+
 export function fetchFantasyLeaders() {
   return getJson('/api/fantasy');
 }

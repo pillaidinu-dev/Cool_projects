@@ -229,6 +229,95 @@ export async function buildSeasonLeaders(games, fetchSummary) {
   return { passing: passingRows, rushing: rushingRows, receiving: receivingRows, touchdowns: touchdownRows, errors };
 }
 
+// Who's been scoring touchdowns consistently lately, not just who has the
+// highest season total. `games` must be in chronological order (oldest
+// first) -- callers pass getSeasonEvents()'s week-1..currentWeek walk --
+// since "last `windowSize` games" is taken from the tail of each player's
+// own per-game list. A "game" here means one where the player recorded a
+// rushing or receiving stat line (i.e. touched the ball), not literally
+// every game their team played; a healthy scratch or zero-touch game isn't
+// a meaningful data point for "how often do they find the end zone when
+// they play." Passing touchdowns aren't counted -- same "touchdowns
+// scored" convention as buildSeasonLeaders' touchdowns leaderboard.
+export async function buildTouchdownStreaks(games, fetchSummary, windowSize = 6) {
+  const errors = [];
+
+  // Fetch concurrently but keep results indexed by each game's original
+  // position, so the per-player walk below can replay them in the
+  // chronological order `games` was given, regardless of which summary
+  // happened to resolve first.
+  const summaries = await Promise.all(
+    games.map(async (game) => {
+      try {
+        return await fetchSummary(game.id);
+      } catch (err) {
+        errors.push({ game: game.name, error: err.message });
+        return null;
+      }
+    }),
+  );
+
+  const byPlayer = new Map(); // "team|name" -> { name, team, position, perGame: [td, td, ...] }
+
+  games.forEach((game, i) => {
+    const summary = summaries[i];
+    if (!summary) return;
+
+    // A player can show up under both rushing and receiving in the same
+    // game (a back with a receiving score too) -- combine them into one
+    // per-game total before pushing onto their history.
+    const thisGame = new Map(); // key -> { name, team, position, td }
+    for (const teamBlock of summary?.boxscore?.players || []) {
+      const teamAbbr = teamBlock.team?.abbreviation;
+      for (const category of teamBlock.statistics || []) {
+        if (category.name !== 'rushing' && category.name !== 'receiving') continue;
+        const labels = category.labels || [];
+        for (const entry of category.athletes || []) {
+          const name = entry.athlete?.displayName;
+          if (!name) continue;
+          const position = entry.athlete?.position?.abbreviation;
+          const td = toNumber(statFor(labels, entry.stats || [], ['TD']));
+          const key = `${teamAbbr}|${name}`;
+          const existing = thisGame.get(key);
+          if (existing) {
+            existing.td += td;
+          } else {
+            thisGame.set(key, { name, team: teamAbbr, position, td });
+          }
+        }
+      }
+    }
+
+    for (const [key, { name, team, position, td }] of thisGame) {
+      let player = byPlayer.get(key);
+      if (!player) {
+        player = { name, team, position, perGame: [] };
+        byPlayer.set(key, player);
+      }
+      player.perGame.push(td);
+    }
+  });
+
+  const rows = [...byPlayer.values()]
+    .map((p) => {
+      const recent = p.perGame.slice(-windowSize);
+      return {
+        name: p.name,
+        team: p.team,
+        position: p.position,
+        games: recent.length,
+        gamesWithTD: recent.filter((td) => td > 0).length,
+        touchdowns: recent.reduce((sum, td) => sum + td, 0),
+        recent,
+      };
+    })
+    .filter((p) => p.gamesWithTD > 0)
+    .sort((a, b) => b.gamesWithTD - a.gamesWithTD || b.touchdowns - a.touchdowns)
+    .slice(0, 20);
+
+  return { streaks: rows, windowSize, errors };
+}
+
 // Standard full-PPR scoring -- the default on ESPN/Yahoo/Sleeper, and the
 // one most people mean by "fantasy points" without specifying a format.
 const FANTASY_SCORING = {

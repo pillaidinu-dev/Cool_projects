@@ -59,6 +59,14 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
   centipawn loss, and for each bad move the better one, with a button to play out the better
   line. Quick reviews (0.4 s per move) can miss deeper traps, so use Normal or Deep for
   serious study.
+- **Puzzle trainer.** Tactics puzzles from the Lichess puzzle database (public domain), by
+  theme (hanging piece, fork, pin, skewer, mate in 1/2/3, back-rank mate, opening, endgame and
+  more) and difficulty. "Auto" difficulty follows your puzzle rating. Find the moves; the
+  opponent's replies are played for you, and any mate counts where the puzzle ends in mate.
+  Hint highlights the piece to move; Show solution plays it out (a miss). Your puzzle rating,
+  streak, recent results and per-theme success rate (weakest first; click one to train it) are
+  kept in your browser. After a puzzle, Stockfish shows its view, and Analyse opens the
+  position on the analysis board. If Lichess can't be reached, about 330 bundled puzzles are used.
 - **Opening book.** About 65 named main lines (Ruy Lopez, Sicilian Najdorf, Queen's Gambit
   Declined, King's Indian and more). The engine picks among book moves weighted by
   popularity, and the UI shows the opening's name.
@@ -140,6 +148,11 @@ moves so far in UCI notation (for example `e2e4`).
   the exact tablebase answer.
 - `GET /api/explorer?fen=&db=masters|lichess` returns real game statistics for a position from
   the Lichess opening explorer, cached (a week for masters, 6 hours for Lichess games).
+- `GET /api/puzzle?theme=&difficulty=&exclude=` returns a puzzle: `{id, fen, lastMove,
+  solution, rating, themes, url, source}`. `fen` is the position after the opponent's move
+  `lastMove`; `solution` alternates the solver's and the opponent's moves (UCI). Puzzles are
+  fetched from Lichess 20 at a time per theme and difficulty and queued; `exclude` skips ids you
+  have seen. When Lichess is unreachable or rate-limits, `data/puzzles.json` is used.
 - `GET /api/features` says which optional features are on (`{"recognize": true}`).
 - `GET /api/health`
 
@@ -159,6 +172,8 @@ server.py       HTTP server (standard library only)
 pgnparse.py     PGN -> games (moves, SAN, clocks)
 lichess.py      Lichess broadcast client with caching and back-off
 explorer.py     game statistics from the Lichess opening explorer
+puzzles.py      puzzles from Lichess (queued in batches), with a bundled fallback set
+data/puzzles.json  ~330 Lichess puzzles (CC0) for when Lichess can't be reached
 recognize.py    board positions from images and PDFs (Claude vision), with rate limits
 static/         web board (plain HTML/CSS/JS, no build step)
 static/stockfish/  Stockfish 19 lite (WebAssembly, GPLv3; see its README and COPYING)

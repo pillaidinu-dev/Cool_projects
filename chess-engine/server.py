@@ -15,6 +15,7 @@ moves played, so repetition and fifty-move draws are judged on the whole game.
     POST /api/describe {fen?, moves[], raw}       -> Stockfish (browser) lines as SAN, eval, chances
     GET  /api/explorer?fen=&db=masters|lichess    -> real game statistics from the Lichess explorer
     GET  /api/features                            -> which optional features are switched on
+    GET  /api/puzzle?theme=&difficulty=&exclude=  -> a puzzle for the trainer (Lichess, or bundled)
     POST /api/recognize {data, media_type}        -> board positions read from an image or PDF
 """
 
@@ -34,6 +35,7 @@ from engine import MAX_LEVEL, SKILLS, Engine
 from explorer import Explorer, ExplorerError
 from lichess import LichessClient, LichessError, NotFound
 from pgnparse import PgnError, parse_pgn
+from puzzles import PuzzleError, PuzzleSource
 from recognize import Recognizer, RecognizeError
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -48,6 +50,7 @@ ENGINE = Engine(workers=WORKERS)
 LICHESS = LichessClient()
 RECOGNIZER = Recognizer()
 EXPLORER = Explorer()
+PUZZLES = PuzzleSource()
 # Searches are CPU-bound; beyond the worker count, requests wait their turn.
 SEARCH_SLOTS = threading.BoundedSemaphore(WORKERS)
 
@@ -147,6 +150,14 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._send(200, EXPLORER.lookup((qs.get("fen") or [""])[0], (qs.get("db") or ["masters"])[0]))
             except ExplorerError as exc:
+                return self._send(exc.status, {"error": str(exc)})
+        if path == "/api/puzzle":
+            qs = urllib.parse.parse_qs(query)
+            arg = lambda name, default: (qs.get(name) or [default])[0]
+            exclude = [x for x in arg("exclude", "").split(",") if x][:200]
+            try:
+                return self._send(200, {"puzzle": PUZZLES.next(arg("theme", "mix"), arg("difficulty", "normal"), exclude)})
+            except PuzzleError as exc:
                 return self._send(exc.status, {"error": str(exc)})
         if path == "/api/levels":
             return self._send(200, {"levels": [{"level": s.level, "elo": s.elo} for s in SKILLS.values()]})

@@ -184,3 +184,14 @@ def test_explorer_endpoint(base_url, monkeypatch):
     monkeypatch.setattr(server, "EXPLORER", Explorer(token=""))
     status, body = get(base_url, "/api/explorer?fen=x")
     assert status == 503
+
+
+def test_puzzle_endpoint_offline(base_url, monkeypatch):
+    import puzzles
+    src = puzzles.PuzzleSource(fetch=lambda url: (_ for _ in ()).throw(OSError("offline")))
+    monkeypatch.setattr(server, "PUZZLES", src)
+    status, body = get(base_url, "/api/puzzle?theme=fork&difficulty=easiest&exclude=a,b")
+    p = json.loads(body)["puzzle"]
+    assert status == 200 and p["source"] == "offline" and p["solution"] and p["fen"]
+    status, body = get(base_url, "/api/puzzle?theme=nope")
+    assert status == 400

@@ -342,7 +342,7 @@ function renderBoard() {
   const board = $("board");
   board.innerHTML = "";
   const pieces = parseFen(app.pos.fen);
-  const last = app.pos.last_move;
+  const last = app.pos.last_move || (app.mode === "puzzle" && !app.moves.length && pz.data ? pz.data.lastMove : null);
   const targets = new Set();
   if (app.selected) {
     for (const uci of app.pos.legal) if (uci.startsWith(app.selected)) targets.add(uci.slice(2, 4));
@@ -357,6 +357,7 @@ function renderBoard() {
       el.dataset.sq = sq;
       if (last && (last.slice(0, 2) === sq || last.slice(2, 4) === sq)) el.classList.add("last");
       if (app.selected === sq) el.classList.add("selected");
+      if (app.mode === "puzzle" && pz.hintSq === sq) el.classList.add("hint");
       if (app.pos.check === sq) el.classList.add("check");
       if (targets.has(sq)) {
         el.classList.add("target");
@@ -401,6 +402,11 @@ function renderStatus() {
   const s = $("status");
   const st = app.pos.status;
   s.classList.toggle("thinking", app.thinking);
+  s.classList.remove("good", "bad");
+  if (app.mode === "puzzle") {
+    renderPuzzleStatus();
+    return;
+  }
   if (st.over) {
     let msg;
     if (st.reason === "checkmate") {
@@ -486,7 +492,7 @@ function renderVariation() {
 function renderEval(ev) {
   if (ev !== undefined) app.lastEval = ev;
   const bar = $("evalBar");
-  bar.classList.toggle("hidden", !app.showEval);
+  bar.classList.toggle("hidden", !app.showEval || (app.mode === "puzzle" && puzzleHidesEval()));
   bar.classList.toggle("flipped", app.flipped);
   const share = 100 * winProb(app.lastEval);
   $("evalFill").style.height = share + "%";
@@ -542,6 +548,10 @@ function renderControls() {
   $("levelElo").textContent = `(~${ELO[app.level]} Elo)`;
   $("level").value = app.level;
   $("showEval").checked = app.showEval;
+  if (app.mode === "puzzle") {
+    renderPuzzleControls();
+    return;
+  }
   if (app.mode === "play") {
     $("undo").disabled = app.moves.length === 0;
     $("hint").disabled = app.thinking || app.pos.status.over;
@@ -660,6 +670,337 @@ function newGame(fen = START_FEN) {
   renderInfo(null);
   afterPlayMove();
 }
+
+// ---------------------------------------------------------- puzzle trainer
+// Puzzles come from the server (/api/puzzle: the Lichess puzzle database). The position
+// is the one after the opponent's move; you find the moves of the solution, and the
+// opponent's replies are played for you. A puzzle counts as solved if you get every move
+// right at the first try (any mate counts, where the puzzle ends in mate). Your puzzle
+// rating, streak and per-theme results are kept in this browser.
+
+const PZ_KEY = "gambit.puzzles";
+const PZ_THEMES = {
+  mix: "Mixed", hangingPiece: "Hanging piece", fork: "Fork", pin: "Pin", skewer: "Skewer",
+  discoveredAttack: "Discovered attack", doubleAttack: "Double attack", trappedPiece: "Trapped piece",
+  mateIn1: "Mate in 1", mateIn2: "Mate in 2", mateIn3: "Mate in 3", backRankMate: "Back-rank mate",
+  sacrifice: "Sacrifice", defensiveMove: "Defensive move",
+  opening: "Opening", middlegame: "Middlegame", endgame: "Endgame",
+};
+const PZ_REPLY_MS = 450;     // pause before the opponent's reply
+const PZ_UNDO_MS = 800;      // how long a wrong move stays on the board
+
+function loadPuzzleStats() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(PZ_KEY)) || {}; } catch (_) { /* start fresh */ }
+  return {
+    rating: s.rating || 1000, games: s.games || 0, solved: s.solved || 0,
+    streak: s.streak || 0, best: s.best || 0,
+    history: s.history || [], themes: s.themes || {}, seen: s.seen || [],
+    theme: PZ_THEMES[s.theme] ? s.theme : "mix", diff: s.diff || "auto",
+  };
+}
+
+const pz = {
+  stats: loadPuzzleStats(),
+  data: null,         // the puzzle on the board
+  step: 0,            // index into data.solution of the next move
+  color: "white",     // the side you play
+  state: "idle",      // idle | loading | solving | solved | failed | error
+  missed: false,      // a wrong move or "show solution": the result is a miss
+  recorded: false,    // the result has gone into the rating
+  busy: false,        // a reply or take-back is on its way
+  hintSq: null,
+  message: "",
+  tone: "",
+  delta: null,
+  saved: null,        // {moves, flipped} while another tab is open
+};
+
+// Lichess's theme tags, readable; length tags (short, long...) say nothing useful here.
+const PZ_SKIP = new Set(["oneMove", "short", "long", "veryLong", "master", "masterVsMaster", "superGM"]);
+const themeName = (t) => (PZ_SKIP.has(t) ? "" : PZ_THEMES[t] ||
+  t.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (m) => m.toLowerCase()));
+const savePuzzleStats = () => localStorage.setItem(PZ_KEY, JSON.stringify(pz.stats));
+const puzzleHidesEval = () => pz.state !== "solved" && pz.state !== "failed";
+const sideName = (c) => (c === "white" ? "White" : "Black");
+
+function puzzleDifficulty() {
+  const d = pz.stats.diff;
+  if (d !== "auto") return d;
+  // Lichess's difficulties sit around 1500 -600/-300/0/+300/+600.
+  const r = pz.stats.rating;
+  return r < 1050 ? "easiest" : r < 1350 ? "easier" : r < 1650 ? "normal" : r < 1950 ? "harder" : "hardest";
+}
+
+async function loadPuzzle() {
+  const token = ++app.token;
+  pz.state = "loading";
+  pz.message = "Loading a puzzle";
+  pz.tone = "";
+  pz.data = null;
+  pz.hintSq = null;
+  pz.delta = null;
+  renderPuzzlePanel();
+  $("status").textContent = pz.message;
+  const exclude = pz.stats.seen.slice(-60).join(",");
+  const q = new URLSearchParams({ theme: pz.stats.theme, difficulty: puzzleDifficulty(), exclude });
+  try {
+    const { puzzle } = await apiGet("/api/puzzle?" + q);
+    if (token !== app.token || app.mode !== "puzzle") return;
+    startPuzzle(puzzle);
+  } catch (err) {
+    if (token !== app.token) return;
+    pz.state = "error";
+    pz.message = "Couldn't load a puzzle: " + err.message;
+    pz.tone = "bad";
+    renderPuzzlePanel();
+    $("status").textContent = pz.message;
+  }
+}
+
+function startPuzzle(puzzle, retry = false) {
+  app.token++;
+  pz.data = puzzle;
+  pz.step = 0;
+  pz.color = puzzle.fen.split(" ")[1] === "w" ? "white" : "black";
+  pz.state = "solving";
+  pz.missed = retry ? pz.missed : false;
+  pz.recorded = retry;
+  pz.busy = false;
+  pz.hintSq = null;
+  if (!retry) pz.delta = null;
+  pz.message = `Find the best move for ${sideName(pz.color)}`;
+  pz.tone = "";
+  app.startFen = puzzle.fen;
+  app.moves = [];
+  app.arrows = [];
+  app.flipped = pz.color === "black";
+  app.lastEval = null;
+  renderInfo(null);
+  if (!retry) {
+    pz.stats.seen = pz.stats.seen.filter((id) => id !== puzzle.id).concat(puzzle.id).slice(-300);
+    savePuzzleStats();
+  }
+  refresh().then(() => renderPuzzlePanel());
+}
+
+function enterPuzzle() {
+  renderPuzzlePanel();
+  if (pz.data && pz.saved) {
+    app.startFen = pz.data.fen;
+    app.moves = pz.saved.moves;
+    app.flipped = pz.saved.flipped;
+    app.arrows = [];
+    renderInfo(null);
+    refresh().then(() => renderPuzzlePanel());
+  } else {
+    loadPuzzle();
+  }
+}
+
+function leavePuzzle() {
+  pz.busy = false;
+  pz.saved = { moves: app.moves.slice(), flipped: app.flipped };
+}
+
+function recordPuzzle(ok) {
+  if (pz.recorded || !pz.data) return;
+  pz.recorded = true;
+  const st = pz.stats;
+  const k = st.games < 20 ? 40 : st.games < 60 ? 24 : 16;     // settle fast at first
+  const expected = 1 / (1 + Math.pow(10, (pz.data.rating - st.rating) / 400));
+  const before = st.rating;
+  st.rating = Math.max(100, Math.round(st.rating + k * ((ok ? 1 : 0) - expected)));
+  pz.delta = st.rating - before;
+  st.games++;
+  if (ok) st.solved++;
+  st.streak = ok ? st.streak + 1 : 0;
+  st.best = Math.max(st.best, st.streak);
+  st.history = st.history.concat({ id: pz.data.id, ok, r: pz.data.rating }).slice(-30);
+  for (const t of pz.data.themes) {
+    if (!PZ_THEMES[t] || t === "mix") continue;
+    const e = st.themes[t] || { ok: 0, n: 0 };
+    e.n++;
+    if (ok) e.ok++;
+    st.themes[t] = e;
+  }
+  savePuzzleStats();
+}
+
+async function puzzleMove(uci) {
+  if (pz.state !== "solving" || pz.busy) return;
+  const expected = pz.data.solution[pz.step];
+  const token = ++app.token;
+  pz.busy = true;
+  pz.hintSq = null;
+  app.moves.push(uci);
+  if (!(await refresh())) return;
+  if (token !== app.token) return;
+  const mate = app.pos.status.over && app.pos.status.reason === "checkmate";
+  if (uci === expected || mate) {
+    pz.step++;
+    if (mate || pz.step >= pz.data.solution.length) return finishPuzzle();
+    pz.message = "Correct — keep going";
+    pz.tone = "good";
+    renderStatus();
+    setTimeout(() => puzzleReply(token), PZ_REPLY_MS);
+    return;
+  }
+  pz.missed = true;
+  recordPuzzle(false);
+  pz.message = "Not the move — try again";
+  pz.tone = "bad";
+  renderStatus();
+  renderPuzzlePanel();
+  setTimeout(async () => {
+    if (token !== app.token) return;
+    app.moves.pop();
+    await refresh();
+    if (token !== app.token) return;
+    pz.busy = false;
+    renderBoard();
+    renderPuzzleControls();
+  }, PZ_UNDO_MS);
+}
+
+async function puzzleReply(token) {
+  if (token !== app.token) return;
+  app.moves.push(pz.data.solution[pz.step]);
+  pz.step++;
+  const t = ++app.token;
+  if (!(await refresh()) || t !== app.token) return;
+  pz.busy = false;
+  if (pz.step >= pz.data.solution.length) return finishPuzzle();   // (does not happen with Lichess puzzles)
+  pz.message = pz.missed ? `Your move again (${sideName(pz.color)})` : "Correct — keep going";
+  renderStatus();
+  renderBoard();
+  renderPuzzleControls();
+}
+
+function finishPuzzle() {
+  pz.busy = false;
+  const ok = !pz.missed;
+  recordPuzzle(ok);
+  pz.state = ok ? "solved" : "failed";
+  pz.message = ok ? "Solved!" + (pz.stats.streak > 2 ? ` ${pz.stats.streak} in a row` : "") : "Puzzle complete";
+  pz.tone = ok ? "good" : "";
+  render();
+  renderPuzzlePanel();
+  analyzeNow("best");      // what the engine thinks, now it gives nothing away
+}
+
+async function showSolution() {
+  if (pz.state !== "solving" || pz.busy) return;
+  pz.missed = true;
+  recordPuzzle(false);
+  pz.busy = true;
+  pz.hintSq = null;
+  renderPuzzlePanel();
+  const token = ++app.token;
+  while (pz.step < pz.data.solution.length) {
+    app.moves.push(pz.data.solution[pz.step]);
+    pz.step++;
+    pz.message = "Solution";
+    if (!(await refresh()) || token !== app.token) return;
+    if (pz.step < pz.data.solution.length) await new Promise((r) => setTimeout(r, 650));
+    if (token !== app.token) return;
+  }
+  finishPuzzle();
+}
+
+function renderPuzzleStatus() {
+  const s = $("status");
+  s.textContent = pz.message;
+  if (pz.tone) s.classList.add(pz.tone);
+  const d = pz.data;
+  $("opening").textContent = d && pz.state !== "solving" && pz.state !== "loading"
+    ? `Puzzle ${d.id} · rated ${d.rating}` : "";
+}
+
+function renderPuzzleControls() {
+  const solving = pz.state === "solving";
+  $("pzHint").disabled = !solving || pz.busy;
+  $("pzSolution").disabled = !solving || pz.busy;
+  $("pzNext").disabled = pz.state === "loading";
+  $("pzNext").textContent = solving ? "Skip" : "Next puzzle";
+  $("pzAfter").hidden = !(pz.state === "solved" || pz.state === "failed");
+}
+
+function renderPuzzlePanel() {
+  const st = pz.stats;
+  $("pzRating").textContent = st.rating;
+  const dl = $("pzDelta");
+  dl.textContent = pz.delta ? (pz.delta > 0 ? "+" : "") + pz.delta : "";
+  dl.className = "pz-delta " + (pz.delta > 0 ? "up" : pz.delta < 0 ? "down" : "");
+  $("pzStreak").textContent = st.streak + (st.best ? ` (best ${st.best})` : "");
+  $("pzSolved").textContent = `${st.solved}/${st.games}`;
+  $("pzTheme").value = st.theme;
+  $("pzDiff").value = st.diff;
+  const d = pz.data;
+  const done = pz.state === "solved" || pz.state === "failed";
+  if (d) $("pzLink").href = d.url;
+  $("pzInfo").textContent = !d ? "" : done
+    ? `Themes: ${d.themes.map(themeName).filter(Boolean).join(", ")}` + (d.source === "offline" ? " · from Gambit's built-in set" : "")
+    : `You play ${sideName(pz.color)} · difficulty ${puzzleDifficulty()}`;
+  $("pzHistory").innerHTML = st.history.slice(-20).map((h) =>
+    `<a class="${h.ok ? "ok" : "miss"}" href="https://lichess.org/training/${esc(h.id)}" target="_blank" rel="noopener" ` +
+    `title="${h.ok ? "Solved" : "Missed"} · rated ${h.r}"></a>`).join("");
+  // Themes, weakest first, once there are a couple of tries in them.
+  const rows = Object.entries(st.themes).filter(([t, e]) => PZ_THEMES[t] && e.n >= 2)
+    .sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n || b[1].n - a[1].n).slice(0, 8);
+  $("pzThemes").innerHTML = rows.map(([t, e]) => {
+    const pct = Math.round((100 * e.ok) / e.n);
+    return `<li data-theme="${esc(t)}" title="Train ${esc(PZ_THEMES[t])}"><span>${esc(PZ_THEMES[t])} <span class="muted">${e.ok}/${e.n}</span></span>` +
+      `<span class="bar"><span style="width:${pct}%"></span></span><span class="pct">${pct}%</span></li>`;
+  }).join("");
+  $("pzThemesNote").hidden = rows.length > 0;
+  if (app.mode === "puzzle") renderPuzzleControls();
+}
+
+$("pzTheme").innerHTML = Object.entries(PZ_THEMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+$("pzTheme").onchange = (e) => {
+  pz.stats.theme = e.target.value;
+  savePuzzleStats();
+  if (pz.state !== "solving" || !app.moves.length) loadPuzzle();
+};
+$("pzDiff").onchange = (e) => {
+  pz.stats.diff = e.target.value;
+  savePuzzleStats();
+  if (pz.state !== "solving" || !app.moves.length) loadPuzzle();
+};
+$("pzNext").onclick = () => loadPuzzle();
+$("pzSolution").onclick = () => showSolution();
+$("pzRetry").onclick = () => { if (pz.data) startPuzzle(pz.data, true); };
+$("pzHint").onclick = () => {
+  if (pz.state !== "solving" || pz.busy) return;
+  pz.hintSq = pz.data.solution[pz.step].slice(0, 2);
+  renderBoard();
+};
+$("pzThemes").onclick = (e) => {
+  const li = e.target.closest("li[data-theme]");
+  if (!li) return;
+  pz.stats.theme = li.dataset.theme;
+  savePuzzleStats();
+  loadPuzzle();
+};
+$("pzAnalyse").onclick = () => {
+  const d = pz.data;
+  if (!d || !app.pos) return;
+  stopReview();
+  stopLive();
+  app.games = [];
+  renderPicker();
+  app.study = newStudy({
+    headers: { Event: `Lichess puzzle ${d.id} (rated ${d.rating})`, White: "?", Black: "?", Result: "*" },
+    fen: d.fen,
+    moves: app.moves.slice(),
+    san: app.pos.san.slice(),
+    ply: 0,
+    error: null,
+  });
+  app.studyFlipped = app.flipped;
+  setMode("study");
+};
 
 // ------------------------------------------------------------ study mode
 
@@ -1402,6 +1743,10 @@ function tryMove(from, to) {
 
 function playUserMove(uci) {
   app.selected = null;
+  if (app.mode === "puzzle") {
+    puzzleMove(uci);
+    return;
+  }
   if (app.mode === "study") {
     studyMove(uci);
     return;
@@ -1431,6 +1776,7 @@ function canMovePiece(sq) {
   if (app.thinking || !app.pos || app.pos.status.over) return false;
   const p = parseFen(app.pos.fen)[sq];
   if (!p || colorOf(p) !== turnOf()) return false;
+  if (app.mode === "puzzle") return pz.state === "solving" && !pz.busy && turnOf() === pz.color;
   return app.mode === "study" || turnOf() === app.player;
 }
 
@@ -1497,13 +1843,17 @@ function setMode(mode) {
   if (app.mode === "play") {
     app.playView = { startFen: app.startFen, moves: app.moves.slice(), flipped: app.flipped,
                      lastEval: app.lastEval, lastInfo: app.lastInfo };
+  } else if (app.mode === "puzzle") {
+    leavePuzzle();
   } else {
     app.studyFlipped = app.flipped;
   }
   app.mode = mode;
   $("tabPlay").classList.toggle("active", mode === "play");
+  $("tabPuzzle").classList.toggle("active", mode === "puzzle");
   $("tabStudy").classList.toggle("active", mode === "study");
   $("playPanel").hidden = mode !== "play";
+  $("puzzlePanel").hidden = mode !== "puzzle";
   $("studyPanel").hidden = mode !== "study";
   $("boardNav").hidden = mode !== "study";
   $("reviewCard").hidden = mode !== "study";
@@ -1514,6 +1864,8 @@ function setMode(mode) {
     app.flipped = app.studyFlipped;
     renderInfo(null);
     showStudyPosition();
+  } else if (mode === "puzzle") {
+    enterPuzzle();
   } else {
     const pv = app.playView;
     app.startFen = pv.startFen;
@@ -1528,6 +1880,7 @@ function setMode(mode) {
 
 $("tabPlay").onclick = () => setMode("play");
 $("tabStudy").onclick = () => setMode("study");
+$("tabPuzzle").onclick = () => setMode("puzzle");
 
 // ------------------------------------------------------- play controls
 

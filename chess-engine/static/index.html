@@ -92,6 +92,7 @@
     <aside class="panel controls-col">
       <div class="tabs" role="tablist">
         <button id="tabPlay" class="tab active" role="tab">Play</button>
+        <button id="tabPuzzle" class="tab" role="tab">Puzzles</button>
         <button id="tabStudy" class="tab" role="tab">Analysis board</button>
       </div>
 
@@ -122,6 +123,47 @@
           <button id="undo">Take back</button>
           <button id="flip">Flip board</button>
           <button id="studyThis" title="Open this game on the analysis board">Study this game</button>
+        </div>
+      </div>
+
+      <!-- Puzzles -->
+      <div id="puzzlePanel" class="stack" hidden>
+        <div class="card">
+          <div class="pz-score">
+            <div><span class="muted">Puzzle rating</span><b id="pzRating">1000</b><span id="pzDelta" class="pz-delta"></span></div>
+            <div><span class="muted">Streak</span><b id="pzStreak">0</b></div>
+            <div><span class="muted">Solved</span><b id="pzSolved">0/0</b></div>
+          </div>
+          <div class="row gap wrap">
+            <label>Theme <select id="pzTheme"></select></label>
+            <label>Difficulty
+              <select id="pzDiff">
+                <option value="auto">Auto</option>
+                <option value="easiest">Easiest</option>
+                <option value="easier">Easier</option>
+                <option value="normal">Normal</option>
+                <option value="harder">Harder</option>
+                <option value="hardest">Hardest</option>
+              </select>
+            </label>
+          </div>
+          <div class="row gap wrap">
+            <button id="pzHint" title="Highlight the piece to move">Hint</button>
+            <button id="pzSolution" title="Play the solution (counts as a miss)">Show solution</button>
+            <button id="pzNext" class="primary">Next puzzle</button>
+          </div>
+          <div class="row gap wrap" id="pzAfter" hidden>
+            <button id="pzRetry">Try again</button>
+            <button id="pzAnalyse" title="Open this position on the analysis board">Analyse</button>
+            <a id="pzLink" class="muted" target="_blank" rel="noopener">View on Lichess</a>
+          </div>
+          <div class="muted" id="pzInfo"></div>
+          <div class="pz-history" id="pzHistory" aria-label="Recent puzzles"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Your themes</div>
+          <ul class="pz-themes" id="pzThemes"></ul>
+          <div class="muted" id="pzThemesNote">Solve a few puzzles to see which themes trip you up. Click a theme to train it.</div>
         </div>
       </div>
 

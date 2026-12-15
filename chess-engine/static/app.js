@@ -2166,6 +2166,12 @@ $("reviewBtn").onclick = runReview;
 $("gamePicker").onchange = (e) => openGame(Number(e.target.value));
 $("loadPgn").onclick = async () => {
   $("pgnError").textContent = "";
+  const text = $("pgnInput").value.trim();
+  if (looksLikeFen(text) && !text.includes("\n")) {     // a position, not a game
+    $("fenInput").value = text;
+    $("loadFen").click();
+    return;
+  }
   const err = await loadPgnText($("pgnInput").value);
   if (err) $("pgnError").textContent = err;
 };
@@ -2303,10 +2309,25 @@ $("showEval").onchange = (e) => {
 $("copyPgn").onclick = () => navigator.clipboard.writeText(app.pos.pgn);
 $("copyFen").onclick = () => navigator.clipboard.writeText(app.pos.fen);
 
+// A FEN's first field is the board: eight ranks of pieces and digits split by "/".
+const looksLikeFen = (text) => /^[1-8pnbrqkPNBRQK]+(\/[1-8pnbrqkPNBRQK]+){7}$/.test(text.trim().split(/\s+/)[0] || "");
+
+// Moves or a PGN pasted where a FEN was expected (or the other way round): open what it is.
+async function loadPastedGame(text, errorBox) {
+  if (app.mode !== "study") setMode("study");
+  const err = await loadPgnText(text);
+  if (err) errorBox.textContent = `That isn't a FEN, and it couldn't be read as moves either: ${err}`;
+}
+
 $("loadFen").onclick = async () => {
   const fen = $("fenInput").value.trim();
   $("fenError").textContent = "";
   if (!fen) return;
+  if (!looksLikeFen(fen)) {
+    await loadPastedGame(fen, $("fenError"));
+    if (!$("fenError").textContent) $("fenInput").value = "";
+    return;
+  }
   try {
     await api("/api/state", { fen, moves: [] });
   } catch (err) {

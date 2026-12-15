@@ -67,6 +67,12 @@ evaluation, opening book, skill levels and tablebase logic are Gambit's own code
   streak, recent results and per-theme success rate (weakest first; click one to train it) are
   kept in your browser. After a puzzle, Stockfish shows its view, and Analyse opens the
   position on the analysis board. If Lichess can't be reached, about 330 bundled puzzles are used.
+- **Key moments.** After a game review, every mistake and blunder is listed (filter by White or
+  Black). "Walk through" shows each one on the main board: a red arrow for the move played, a
+  green one for the better move and a blue one for the opponent's best answer, with a sentence
+  on what it lost ("It allows 4.Bxc5, taking the bishop on c5. Better was 3...Bxe3"). Step
+  through what happened or through the better line (◀ ▶ keys), and jump between moments (↑ ↓).
+  On phones the walkthrough sits right under the board.
 - **Opening book.** About 65 named main lines (Ruy Lopez, Sicilian Najdorf, Queen's Gambit
   Declined, King's Indian and more). The engine picks among book moves weighted by
   popularity, and the UI shows the opening's name.

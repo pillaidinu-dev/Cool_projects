@@ -382,7 +382,8 @@ function renderBoard() {
 function renderArrows() {
   const svg = $("arrows");
   svg.querySelectorAll("line").forEach((l) => l.remove());
-  for (const a of app.arrows) {
+  const list = app.mode === "study" && km.on ? km.arrows : app.arrows;
+  for (const a of list) {
     const from = squareXY(a.uci.slice(0, 2));
     const to = squareXY(a.uci.slice(2, 4));
     const dx = to.x - from.x, dy = to.y - from.y;
@@ -1081,6 +1082,7 @@ function scheduleAnalysis() {
 }
 
 function studyMove(uci) {
+  kmClose();
   const s = app.study;
   const v = s.variation;
   if (v) {
@@ -1104,6 +1106,7 @@ function studyMove(uci) {
 }
 
 function goTo(ply) {
+  kmClose();
   const s = app.study;
   s.variation = null;
   s.ply = Math.max(0, Math.min(s.mainline.length, ply));
@@ -1111,6 +1114,7 @@ function goTo(ply) {
 }
 
 function navNext() {
+  kmClose();
   const s = app.study;
   const v = s.variation;
   if (v) {
@@ -1124,6 +1128,7 @@ function navNext() {
 }
 
 function navPrev() {
+  kmClose();
   const s = app.study;
   const v = s.variation;
   if (v) {
@@ -1615,7 +1620,7 @@ function renderReview() {
   $("reviewProgress").hidden = !(review && (review.running || review.error));
   $("graphBox").hidden = !show;
   $("reviewSummary").hidden = !(review && review.done > 1);
-  if (!show) { $("insight").hidden = true; return; }
+  if (!show) { $("insight").hidden = true; $("kmBar").hidden = true; kmClose(); return; }
 
   const total = s.mainline.length + 1;
   $("reviewFill").style.width = `${(100 * review.done) / total}%`;
@@ -1624,7 +1629,8 @@ function renderReview() {
     : `Analyzing position ${Math.min(review.done + 1, total)} of ${total}`;
   renderGraph();
   renderSummary();
-  renderInsight();
+  if (!km.on) renderInsight();
+  renderMomentsBar();
 }
 
 function renderGraph() {
@@ -1727,6 +1733,204 @@ function renderInsight() {
     };
   }
 }
+
+// ---------------------------------------------------------- key moments
+// After a game review: walk through the mistakes and blunders on the main board. For each
+// one, the position before it shows the move played (red arrow) and the better move
+// (green). "What happened" steps through the move and the opponent's best answer to it
+// (blue); "The better line" plays out the engine's line instead.
+
+const PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+const KM_MARKS = new Set(["mistake", "blunder"]);
+const km = { on: false, list: [], k: 0, line: "happened", step: 0, frames: [], arrows: [], text: "" };
+
+function kmMoments() {
+  const s = app.study;
+  if (!s || !s.review) return [];
+  const side = $("kmSide").value;
+  const out = [];
+  s.review.marks.forEach((m, i) => {
+    if (!KM_MARKS.has(m) || !s.review.results[i] || !s.review.results[i + 1]) return;
+    const white = moverIsWhite(i);
+    if (side === "white" && !white) return;
+    if (side === "black" && white) return;
+    out.push(i);
+  });
+  return out;
+}
+
+function renderMomentsBar() {
+  const s = app.study;
+  const review = s && s.review;
+  const ready = review && !review.running && review.done > 1;
+  $("kmBar").hidden = !ready || km.on;
+  if (!ready) return;
+  const list = kmMoments();
+  $("kmStart").disabled = !list.length;
+  $("kmChips").innerHTML = list.length
+    ? list.map((i, k) => `<button class="${review.marks[i]}" data-k="${k}">` +
+        `${esc(moveLabel(i, s.mainSan[i], s.startFen))}${MARK_SYMBOL[review.marks[i]]}</button>`).join("")
+    : `<span class="none">No mistakes or blunders for this side. Nice!</span>`;
+}
+
+// A short sentence about a move: what it takes, and whether it checks or mates.
+function describeCapture(fen, uci, san) {
+  const pieces = parseFen(fen);
+  let target = pieces[uci.slice(2, 4)];
+  if (!target && (pieces[uci.slice(0, 2)] || "").toLowerCase() === "p" && uci[0] !== uci[2]) target = "p"; // en passant
+  const parts = [];
+  if (target) parts.push(`taking the ${PIECE_NAME[target.toLowerCase()]} on ${uci.slice(2, 4)}`);
+  if (san.endsWith("#")) parts.push("checkmate");
+  else if (san.endsWith("+")) parts.push("with check");
+  return parts.join(", ");
+}
+
+// On narrow screens the walkthrough sits right under the board, where you are looking;
+// on wide ones it stays in the review card beside the board.
+const KM_NARROW = window.matchMedia("(max-width: 1239px)");
+function placeMomentsPanel() {
+  const panel = $("kmPanel");
+  if (KM_NARROW.matches) $("boardNav").after(panel);
+  else $("kmBar").after(panel);
+}
+KM_NARROW.addEventListener("change", placeMomentsPanel);
+
+async function kmOpen(k) {
+  const s = app.study;
+  km.list = kmMoments();
+  if (!km.list.length) return;
+  placeMomentsPanel();
+  // Looking at one side's mistakes: see the board from that side.
+  const side = $("kmSide").value;
+  if (side !== "both") app.flipped = side === "black";
+  km.on = true;
+  km.k = Math.max(0, Math.min(k, km.list.length - 1));
+  km.line = "happened";
+  km.step = 0;
+  $("kmPanel").hidden = false;
+  $("kmBar").hidden = true;
+  $("insight").hidden = true;
+  await kmBuild();
+  kmShow();
+}
+
+function kmClose() {
+  if (!km.on) return;
+  km.on = false;
+  km.arrows = [];
+  $("kmPanel").hidden = true;
+  if (app.study) {
+    renderMomentsBar();
+    renderInsight();
+  }
+  renderArrows();
+}
+
+// Frames: {ply, variation, arrows, cap} for both lines of the current moment.
+async function kmBuild() {
+  const s = app.study;
+  const review = s.review;
+  const i = km.list[km.k];
+  const before = review.results[i];
+  const after = review.results[i + 1];
+  const played = s.mainline[i];
+  const playedLabel = moveLabel(i, s.mainSan[i], s.startFen);
+  const arrow = (uci, kind) => (uci ? [{ uci, kind }] : []);
+  const happened = [
+    { ply: i, variation: null, arrows: arrow(played, "played").concat(arrow(before.move, "better")),
+      cap: "Before the move: red was played, green was better" },
+    { ply: i + 1, variation: null, arrows: arrow(after.move, "reply"), cap: playedLabel },
+  ];
+  // The opponent's best answer, as a line off the main line.
+  const punish = (after.pv_uci || []).slice(0, 4);
+  punish.forEach((_, j) => {
+    const next = punish[j + 1];
+    happened.push({ ply: i + 1, variation: { base: i + 1, moves: punish.slice(), sans: (after.pv || []).slice(), idx: j + 1 },
+                    arrows: arrow(next, j % 2 ? "reply" : "played"),
+                    cap: moveLabel(i + 1 + j, (after.pv || [])[j] || "…", s.startFen) + (j === 0 ? " (the best answer)" : "") });
+  });
+  const best = (before.pv_uci || []).slice(0, 5);
+  const better = [{ ply: i, variation: null, arrows: arrow(before.move, "better"), cap: "The better move (green)" }];
+  best.forEach((_, j) => {
+    const next = best[j + 1];
+    better.push({ ply: i, variation: { base: i, moves: best.slice(), sans: (before.pv || []).slice(), idx: j + 1 },
+                  arrows: arrow(next, j % 2 ? "better" : "reply"),
+                  cap: moveLabel(i + j, (before.pv || [])[j] || "…", s.startFen) });
+  });
+  km.frames = { happened, better };
+
+  // The words. The captures need the positions, from the server.
+  const mark = review.marks[i];
+  const white = moverIsWhite(i);
+  const me = white ? "White" : "Black", them = white ? "Black" : "White";
+  let fenBefore = null, fenAfter = null;
+  try {
+    const [a, b] = await Promise.all([
+      api("/api/state", { fen: s.startFen, moves: s.mainline.slice(0, i) }),
+      api("/api/state", { fen: s.startFen, moves: s.mainline.slice(0, i + 1) }),
+    ]);
+    fenBefore = a.fen; fenAfter = b.fen;
+  } catch (_) { /* the text then leaves out what is captured */ }
+  // Chances on the same scale as the review graph (Lichess's curve): 50% is level.
+  const chance = (r) => Math.round(100 * (white ? winProb(r.eval) : 1 - winProb(r.eval)));
+  let html = `<span class="played">${esc(playedLabel)}${MARK_SYMBOL[mark]}</span> is ${MARK_NAME[mark]}.` +
+    ` ${me}'s chances go from ${chance(before)}% to ${chance(after)}%.`;
+  if (after.san && after.move) {
+    const how = fenAfter ? describeCapture(fenAfter, after.move, after.san) : "";
+    html += ` It allows <span class="reply">${esc(moveLabel(i + 1, after.san, s.startFen))}</span>` +
+      (how ? `, ${esc(how)}` : "") + ".";
+    if (s.mainline[i + 1] && s.mainline[i + 1] !== after.move) html += ` (${them} missed it in the game.)`;
+  }
+  if (before.san && before.move) {
+    const how = fenBefore ? describeCapture(fenBefore, before.move, before.san) : "";
+    html += ` Better was <span class="better">${esc(moveLabel(i, before.san, s.startFen))}</span>` +
+      (how ? `, ${esc(how)}` : "") + ".";
+  }
+  km.text = html;
+}
+
+function kmShow() {
+  const s = app.study;
+  const frames = km.frames[km.line];
+  km.step = Math.max(0, Math.min(km.step, frames.length - 1));
+  const f = frames[km.step];
+  const i = km.list[km.k];
+  $("kmPanel").className = "km-panel " + s.review.marks[i];
+  $("kmCount").textContent = `Moment ${km.k + 1} of ${km.list.length}`;
+  $("kmText").innerHTML = km.text;
+  $("kmHappened").classList.toggle("active", km.line === "happened");
+  $("kmBetter").classList.toggle("active", km.line === "better");
+  $("kmBetter").disabled = km.frames.better.length < 2;
+  $("kmCap").textContent = f.cap;
+  $("kmBack").disabled = km.step === 0;
+  $("kmFwd").disabled = km.step >= frames.length - 1;
+  $("kmPrev").disabled = km.k === 0;
+  $("kmNext").disabled = km.k >= km.list.length - 1;
+  km.arrows = f.arrows;
+  s.ply = f.ply;
+  s.variation = f.variation ? { ...f.variation, moves: f.variation.moves.slice(), sans: f.variation.sans.slice() } : null;
+  showStudyPosition();
+}
+
+async function kmGoMoment(k) {
+  km.k = k;
+  km.line = "happened";
+  km.step = 0;
+  await kmBuild();
+  kmShow();
+}
+
+$("kmStart").onclick = () => kmOpen(0);
+$("kmChips").onclick = (e) => { const b = e.target.closest("button[data-k]"); if (b) kmOpen(Number(b.dataset.k)); };
+$("kmSide").onchange = () => { localStorage.setItem("gambit.kmSide", $("kmSide").value); renderMomentsBar(); };
+$("kmSide").value = localStorage.getItem("gambit.kmSide") || "both";
+$("kmClose").onclick = kmClose;
+$("kmHappened").onclick = () => { km.line = "happened"; km.step = 0; kmShow(); };
+$("kmBetter").onclick = () => { km.line = "better"; km.step = 0; kmShow(); };
+$("kmBack").onclick = () => { km.step--; kmShow(); };
+$("kmFwd").onclick = () => { km.step++; kmShow(); };
+$("kmPrev").onclick = () => kmGoMoment(km.k - 1);
+$("kmNext").onclick = () => kmGoMoment(km.k + 1);
 
 // ----------------------------------------------------------- user moves
 
@@ -1836,6 +2040,7 @@ window.addEventListener("pointerup", (e) => {
 
 function setMode(mode) {
   if (mode === app.mode) return;
+  if (app.mode === "study") kmClose();
   app.token++;
   app.thinking = false;
   clearTimeout(app.analyzeTimer);
@@ -2058,6 +2263,20 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (app.mode !== "study" || e.target.closest("input, textarea, select")) return;
+  if (km.on) {
+    const kmKeys = {
+      ArrowLeft: () => { if (!$("kmBack").disabled) $("kmBack").click(); },
+      ArrowRight: () => { if (!$("kmFwd").disabled) $("kmFwd").click(); },
+      ArrowUp: () => { if (!$("kmPrev").disabled) $("kmPrev").click(); },
+      ArrowDown: () => { if (!$("kmNext").disabled) $("kmNext").click(); },
+      Escape: kmClose,
+    };
+    if (kmKeys[e.key]) {
+      e.preventDefault();
+      kmKeys[e.key]();
+      return;
+    }
+  }
   const keys = {
     ArrowLeft: navPrev,
     ArrowRight: navNext,

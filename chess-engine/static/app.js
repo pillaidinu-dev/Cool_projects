@@ -53,21 +53,58 @@ const app = {
 
 // ---------------------------------------------------------------- server
 
+// On the free hosting plan the server sleeps when idle, and while it wakes up (or
+// restarts after an update) the host answers with its own web page instead of our
+// JSON. Wait and try again a few times rather than failing with a parse error.
+const WAKE_RETRIES = [2000, 4000, 8000, 15000, 25000];
+
+async function request(path, init) {
+  for (let attempt = 0; ; attempt++) {
+    let res = null;
+    try {
+      res = await fetch(path, init);
+    } catch (_) { /* network error: the server may be restarting */ }
+    const type = res ? res.headers.get("Content-Type") || "" : "";
+    if (res && type.includes("application/json")) {
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+    if (attempt >= WAKE_RETRIES.length) {
+      throw new Error("The server isn't answering right now. Wait a minute and try again.");
+    }
+    showWaking(true);
+    await new Promise((r) => setTimeout(r, WAKE_RETRIES[attempt]));
+  }
+}
+
+function showWaking(on) {
+  let el = document.getElementById("wakeNote");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "wakeNote";
+    el.className = "wake-note";
+    el.textContent = "The server is waking up. This can take up to a minute…";
+    document.body.appendChild(el);
+  }
+  el.hidden = !on;
+  clearTimeout(showWaking.timer);
+  if (on) showWaking.timer = setTimeout(() => { el.hidden = true; }, 30000);
+}
+
 async function api(path, body) {
-  const res = await fetch(path, {
+  const data = await request(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  showWaking(false);
   return data;
 }
 
 async function apiGet(path) {
-  const res = await fetch(path);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  const data = await request(path);
+  showWaking(false);
   return data;
 }
 

@@ -170,7 +170,14 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype == "application/javascript":
             ctype += "; charset=utf-8"
         # Stockfish's files have the version in their names, so browsers may keep them a week.
-        cache = "public, max-age=604800" if path.startswith("/stockfish/") else None
+        # The page, script and styles change with every update: browsers must check for a
+        # newer copy each time, so nobody keeps running an old version after a deploy.
+        if path.startswith("/stockfish/"):
+            cache = "public, max-age=604800"
+        elif target.suffix in (".html", ".js", ".css"):
+            cache = "no-cache"
+        else:
+            cache = None
         return self._send(200, target.read_bytes(), ctype, cache)
 
     def _lichess(self, path, qs):

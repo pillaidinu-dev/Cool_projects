@@ -195,3 +195,9 @@ def test_puzzle_endpoint_offline(base_url, monkeypatch):
     assert status == 200 and p["source"] == "offline" and p["solution"] and p["fen"]
     status, body = get(base_url, "/api/puzzle?theme=nope")
     assert status == 400
+
+
+def test_page_and_script_are_revalidated(base_url):
+    for path in ("/", "/app.js", "/style.css"):
+        with urllib.request.urlopen(base_url + path, timeout=10) as r:
+            assert r.headers["Cache-Control"] == "no-cache", path

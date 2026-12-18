@@ -1,126 +1,126 @@
 {
-  "updatedAt": "2026-12-18T00:30:24.186294+00:00",
+  "updatedAt": "2026-12-18T16:13:59.096500+00:00",
   "isSample": false,
   "overall": {
-    "n": 35160,
-    "hits": 20440,
+    "n": 35430,
+    "hits": 20583,
     "hitRate": 0.581,
-    "units": 5039.11,
+    "units": 5063.45,
     "roi": 0.143,
     "expectedHitRate": 0.585,
     "mae": 2.79
   },
   "byStat": {
     "pts": {
-      "n": 5989,
-      "hits": 3362,
+      "n": 6035,
+      "hits": 3385,
       "hitRate": 0.561,
-      "units": 727.53,
+      "units": 727.82,
       "roi": 0.121,
       "expectedHitRate": 0.565,
       "mae": 5.08
     },
     "reb": {
-      "n": 4826,
-      "hits": 2695,
+      "n": 4863,
+      "hits": 2712,
       "hitRate": 0.558,
-      "units": 566.53,
-      "roi": 0.117,
+      "units": 563.86,
+      "roi": 0.116,
       "expectedHitRate": 0.568,
       "mae": 2.19
     },
     "ast": {
-      "n": 3738,
-      "hits": 2184,
-      "hitRate": 0.584,
-      "units": 595.1,
-      "roi": 0.159,
+      "n": 3765,
+      "hits": 2196,
+      "hitRate": 0.583,
+      "units": 591.89,
+      "roi": 0.157,
       "expectedHitRate": 0.581,
       "mae": 1.75
     },
     "fg3m": {
-      "n": 4373,
-      "hits": 2571,
-      "hitRate": 0.588,
-      "units": 715.46,
-      "roi": 0.164,
+      "n": 4403,
+      "hits": 2592,
+      "hitRate": 0.589,
+      "units": 729.82,
+      "roi": 0.166,
       "expectedHitRate": 0.584,
       "mae": 1.16
     },
     "stl": {
-      "n": 3514,
-      "hits": 2221,
-      "hitRate": 0.632,
-      "units": 492.33,
-      "roi": 0.14,
-      "expectedHitRate": 0.63,
+      "n": 3544,
+      "hits": 2238,
+      "hitRate": 0.631,
+      "units": 492.27,
+      "roi": 0.139,
+      "expectedHitRate": 0.631,
       "mae": 0.83
     },
     "blk": {
-      "n": 1563,
-      "hits": 1010,
+      "n": 1574,
+      "hits": 1017,
       "hitRate": 0.646,
-      "units": 241.22,
+      "units": 242.6,
       "roi": 0.154,
       "expectedHitRate": 0.652,
-      "mae": 0.81
+      "mae": 0.82
     },
     "pra": {
-      "n": 5763,
-      "hits": 3232,
+      "n": 5806,
+      "hits": 3255,
       "hitRate": 0.561,
-      "units": 699.34,
+      "units": 702.53,
       "roi": 0.121,
       "expectedHitRate": 0.569,
       "mae": 6.56
     },
     "stocks": {
-      "n": 2622,
-      "hits": 1625,
-      "hitRate": 0.62,
-      "units": 403.8,
-      "roi": 0.154,
+      "n": 2645,
+      "hits": 1637,
+      "hitRate": 0.619,
+      "units": 403.87,
+      "roi": 0.153,
       "expectedHitRate": 0.625,
-      "mae": 1.15
+      "mae": 1.16
     },
     "dd": {
-      "n": 2772,
-      "hits": 1540,
-      "hitRate": 0.556,
-      "units": 597.8,
-      "roi": 0.216,
+      "n": 2795,
+      "hits": 1551,
+      "hitRate": 0.555,
+      "units": 608.78,
+      "roi": 0.218,
       "expectedHitRate": 0.564,
       "mae": 0.22
     }
   },
   "topPicks": {
-    "n": 520,
-    "hits": 353,
+    "n": 530,
+    "hits": 360,
     "hitRate": 0.679,
-    "units": 192.8,
+    "units": 196.72,
     "roi": 0.371,
     "expectedHitRate": 0.739,
-    "mae": 2.09
+    "mae": 2.07
   },
   "calibration": [
     {
       "lo": 0.0,
       "hi": 0.4,
-      "n": 2078,
-      "hits": 458,
+      "n": 2087,
+      "hits": 459,
       "hitRate": 0.22,
-      "units": 520.91,
-      "roi": 0.251,
-      "expectedHitRate": 0.222,
+      "units": 531.91,
+      "roi": 0.255,
+      "expectedHitRate": 0.221,
       "mae": 0.59
     },
     {
       "lo": 0.4,
       "hi": 0.5,
-      "n": 3744,
-      "hits": 1718,
+      "n": 3794,
+      "hits": 1742,
       "hitRate": 0.459,
-      "units": 215.64,
+      "units": 221.93,
       "roi": 0.058,
       "expectedHitRate": 0.469,
       "mae": 2.18
@@ -128,33 +128,33 @@
     {
       "lo": 0.5,
       "hi": 0.6,
-      "n": 14878,
-      "hits": 8134,
-      "hitRate": 0.547,
-      "units": 1504.83,
-      "roi": 0.101,
+      "n": 14994,
+      "hits": 8191,
+      "hitRate": 0.546,
+      "units": 1504.03,
+      "roi": 0.1,
       "expectedHitRate": 0.549,
       "mae": 3.86
     },
     {
       "lo": 0.6,
       "hi": 0.7,
-      "n": 8341,
-      "hits": 5333,
+      "n": 8390,
+      "hits": 5361,
       "hitRate": 0.639,
-      "units": 1668.28,
-      "roi": 0.2,
+      "units": 1670.98,
+      "roi": 0.199,
       "expectedHitRate": 0.642,
-      "mae": 2.97
+      "mae": 2.96
     },
     {
       "lo": 0.7,
       "hi": 1.0,
-      "n": 6119,
-      "hits": 4797,
-      "hitRate": 0.784,
-      "units": 1129.44,
-      "roi": 0.185,
+      "n": 6165,
+      "hits": 4830,
+      "hitRate": 0.783,
+      "units": 1134.61,
+      "roi": 0.184,
       "expectedHitRate": 0.788,
       "mae": 1.08
     }
@@ -1146,6 +1146,25 @@
         "roi": 0.868,
         "expectedHitRate": 0.735,
         "mae": 1.8
+      }
+    },
+    {
+      "date": "2026-12-17",
+      "n": 270,
+      "hits": 143,
+      "hitRate": 0.53,
+      "units": 24.35,
+      "roi": 0.09,
+      "expectedHitRate": 0.576,
+      "mae": 2.87,
+      "top": {
+        "n": 10,
+        "hits": 7,
+        "hitRate": 0.7,
+        "units": 3.92,
+        "roi": 0.392,
+        "expectedHitRate": 0.755,
+        "mae": 1.14
       }
     }
   ]
